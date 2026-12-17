@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - android-animation-refresh
+  pull_request:
+    branches:
+      - feature/android-mobile-experience
 
 permissions:
   contents: read
