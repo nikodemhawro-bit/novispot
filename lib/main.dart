@@ -529,6 +529,14 @@ class _MainScreenState extends State<MainScreen>
   int librarySource = 0; // 0 = Lokalna, 1 = Navidrome
   bool homeSourceLocal = false;
   bool homeSourceLoaded = false;
+  bool _legacyAndroidAnimations = false;
+
+  Duration get _mobileNavAnimationDuration => Duration(
+    milliseconds: _legacyAndroidAnimations ? 180 : 300,
+  );
+  Duration get _libraryTabAnimationDuration => Duration(
+    milliseconds: _legacyAndroidAnimations ? 220 : 320,
+  );
   String search = '';
 
   NavidromeService? service;
@@ -729,6 +737,7 @@ class _MainScreenState extends State<MainScreen>
     playbackNotifier.value = musicPlayer.isPlaying;
     isActuallyPlaying = musicPlayer.isPlaying;
     loadHomeSource();
+    loadAnimationPreference();
     initMediaControls();
     _playlistCloudAnimation = AnimationController(
       vsync: this,
@@ -748,6 +757,18 @@ class _MainScreenState extends State<MainScreen>
     );
 
     stateSubscription = musicPlayer.playerStateStream.listen(handlePlayerState);
+  }
+
+  Future<void> loadAnimationPreference() async {
+    final prefs = await SharedPreferences.getInstance();
+    final legacy = prefs.getBool('legacy_android_animations') ?? false;
+    if (mounted) setState(() => _legacyAndroidAnimations = legacy);
+  }
+
+  Future<void> setLegacyAndroidAnimations(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('legacy_android_animations', value);
+    if (mounted) setState(() => _legacyAndroidAnimations = value);
   }
 
   void handlePlayerState(PlayerState state) {
@@ -1989,7 +2010,8 @@ class _MainScreenState extends State<MainScreen>
                 });
               },
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
+                duration: _mobileNavAnimationDuration,
+                curve: _legacyAndroidAnimations ? Curves.easeInOut : Curves.easeOutCubic,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
                   color: selected ? surface : Colors.transparent,
@@ -3173,8 +3195,10 @@ class _MainScreenState extends State<MainScreen>
             });
           },
           child: AnimatedContainer(
-            duration: Duration(milliseconds: 220),
-            curve: Curves.easeInOut,
+            duration: Platform.isAndroid
+                ? _libraryTabAnimationDuration
+                : const Duration(milliseconds: 220),
+            curve: _legacyAndroidAnimations ? Curves.easeInOut : Curves.easeOutCubic,
             padding: EdgeInsets.symmetric(vertical: 13),
             decoration: BoxDecoration(
               color: selected ? primaryText : Colors.transparent,
@@ -3749,6 +3773,24 @@ class _MainScreenState extends State<MainScreen>
             }
           },
         ),
+        if (Platform.isAndroid) ...[
+          const SizedBox(height: 18),
+          Divider(color: dividerColor),
+          const SizedBox(height: 14),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: !_legacyAndroidAnimations,
+            onChanged: (enabled) => setLegacyAndroidAnimations(!enabled),
+            title: Text(tr('Nowe animacje Androida', 'New Android animations')),
+            subtitle: Text(
+              _legacyAndroidAnimations
+                  ? tr('Używane są stare animacje.', 'The original animations are active.')
+                  : tr('Płynniejsze przejścia i reakcje interfejsu.', 'Smoother transitions and interface feedback.'),
+              style: TextStyle(color: muted, fontSize: 12),
+            ),
+            secondary: Icon(Icons.animation_rounded),
+          ),
+        ],
         SizedBox(height: 20),
         Divider(color: dividerColor),
         SizedBox(height: 20),

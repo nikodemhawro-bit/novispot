@@ -1,0 +1,75 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - android-animation-refresh
+  pull_request:
+    branches:
+      - feature/android-mobile-experience
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Android project files
+        run: flutter create --platforms=android --org com.novispot --project-name novispot .
+
+      - name: Set Android compile SDK
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          for path in candidates:
+              if not path.exists():
+                  continue
+              content = path.read_text()
+              updated = content.replace(
+                  "compileSdk = flutter.compileSdkVersion",
+                  "compileSdk = 35",
+              ).replace(
+                  "compileSdkVersion flutter.compileSdkVersion",
+                  "compileSdkVersion 35",
+              )
+              if updated == content:
+                  raise SystemExit(f"Could not find Flutter compileSdk setting in {path}")
+              path.write_text(updated)
+              print(f"Set compileSdk 35 in {path}")
+              break
+          else:
+              raise SystemExit("Android app Gradle file not found")
+          PY
+
+      - name: Build Android APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: novispot-android-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
