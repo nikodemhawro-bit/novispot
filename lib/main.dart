@@ -3361,6 +3361,7 @@ class _MainScreenState extends State<MainScreen>
                 ? songForCover['coverPath']?.toString()
                 : null,
             baseColor: panel,
+            isPlaying: isActuallyPlaying && currentSong != null,
           ),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
@@ -3585,6 +3586,7 @@ class _MainScreenState extends State<MainScreen>
                               child: WavyProgressBar(
                                 value: currentMs,
                                 max: maxMs,
+                                isPlaying: isActuallyPlaying && currentSong != null,
                                 coverUrl: coverId == null || service == null
                                     ? null
                                     : service!
@@ -3640,6 +3642,7 @@ class _PlayerBarWaveBackground extends StatefulWidget {
   final String? coverUrl;
   final String? coverPath;
   final Color baseColor;
+  final bool isPlaying;
 
   const _PlayerBarWaveBackground({
     required this.positionStream,
@@ -3647,6 +3650,7 @@ class _PlayerBarWaveBackground extends StatefulWidget {
     required this.coverUrl,
     required this.coverPath,
     required this.baseColor,
+    required this.isPlaying,
   });
 
   @override
@@ -3664,7 +3668,18 @@ class _PlayerBarWaveBackgroundState extends State<_PlayerBarWaveBackground>
     animation = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2600),
-    )..repeat();
+    );
+    if (widget.isPlaying) animation.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PlayerBarWaveBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying && !animation.isAnimating) {
+      animation.repeat();
+    } else if (!widget.isPlaying && animation.isAnimating) {
+      animation.stop();
+    }
   }
 
   @override
@@ -3708,22 +3723,30 @@ class _PlayerBarWaveBackgroundState extends State<_PlayerBarWaveBackground>
                           ),
                           child: ImageFiltered(
                             imageFilter: ui.ImageFilter.blur(
-                              sigmaX: 38,
-                              sigmaY: 38,
+                              sigmaX: 24,
+                              sigmaY: 24,
                             ),
-                            child: widget.coverPath != null
-                                ? Image.file(
-                                    File(widget.coverPath!),
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stack) =>
-                                        ColoredBox(color: widget.baseColor),
-                                  )
-                                : Image.network(
-                                    widget.coverUrl!,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stack) =>
-                                        ColoredBox(color: widget.baseColor),
-                                  ),
+                            child: RepaintBoundary(
+                              child: widget.coverPath != null
+                                  ? Image.file(
+                                      File(widget.coverPath!),
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 900,
+                                      cacheHeight: 224,
+                                      filterQuality: FilterQuality.low,
+                                      errorBuilder: (context, error, stack) =>
+                                          ColoredBox(color: widget.baseColor),
+                                    )
+                                  : Image.network(
+                                      widget.coverUrl!,
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 900,
+                                      cacheHeight: 224,
+                                      filterQuality: FilterQuality.low,
+                                      errorBuilder: (context, error, stack) =>
+                                          ColoredBox(color: widget.baseColor),
+                                    ),
+                            ),
                           ),
                         ),
                     ],
@@ -3754,8 +3777,8 @@ class _PlayerBarClipper extends CustomClipper<Path> {
     path.moveTo(0, 0);
     path.lineTo(x, 0);
 
-    for (int i = 1; i <= 80; i++) {
-      final y = size.height * i / 80;
+    for (int i = 1; i <= 32; i++) {
+      final y = size.height * i / 32;
       final wave = math.sin(y / size.height * math.pi * 2.5 + phase) * 9;
       path.lineTo((x + wave).clamp(0.0, size.width), y);
     }
@@ -3776,6 +3799,7 @@ class WavyProgressBar extends StatefulWidget {
   final String? coverUrl;
   final Color trackColor;
   final ValueChanged<double>? onSeek;
+  final bool isPlaying;
 
   const WavyProgressBar({
     super.key,
@@ -3784,6 +3808,7 @@ class WavyProgressBar extends StatefulWidget {
     required this.coverUrl,
     required this.trackColor,
     required this.onSeek,
+    required this.isPlaying,
   });
 
   @override
@@ -3800,7 +3825,18 @@ class _WavyProgressBarState extends State<WavyProgressBar>
     _animation = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1800),
-    )..repeat();
+    );
+    if (widget.isPlaying) _animation.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant WavyProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying && !_animation.isAnimating) {
+      _animation.repeat();
+    } else if (!widget.isPlaying && _animation.isAnimating) {
+      _animation.stop();
+    }
   }
 
   @override
