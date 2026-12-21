@@ -88,6 +88,13 @@ ThemeData buildNovispotTheme(String selectedTheme) {
       thumbColor: primaryText,
       overlayColor: primaryText.withOpacity(0.12),
     ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+        TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+      },
+    ),
   );
 }
 
@@ -549,6 +556,7 @@ class _MainScreenState extends State<MainScreen>
   final MusicPlayerService musicPlayer = MusicPlayerService();
 
   Timer? sleepTimer;
+  Timer? _searchDebounce;
   DateTime? sleepTimerEnd;
   Duration sleepTimerRemaining = Duration.zero;
 
@@ -560,40 +568,22 @@ class _MainScreenState extends State<MainScreen>
       sleepTimerEnd = DateTime.now().add(sleepTimerRemaining);
     });
 
-    sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      final end = sleepTimerEnd;
-      if (end == null) {
-        timer.cancel();
-        return;
-      }
+    sleepTimer = Timer(sleepTimerRemaining, () {
+      if (!mounted) return;
 
-      final remaining = end.difference(DateTime.now());
+      setState(() {
+        sleepTimer = null;
+        sleepTimerEnd = null;
+        sleepTimerRemaining = Duration.zero;
+      });
 
-      if (remaining <= Duration.zero) {
-        timer.cancel();
-        if (!mounted) return;
-
-        setState(() {
-          sleepTimer = null;
-          sleepTimerEnd = null;
-          sleepTimerRemaining = Duration.zero;
-        });
-
-        unawaited(musicPlayer.pause());
-        showMessage(
-          tr(
-            'Timer zakończony. Muzyka została zapauzowana.',
-            'Sleep timer finished. Music paused.',
-          ),
-        );
-        return;
-      }
-
-      if (mounted) {
-        setState(() {
-          sleepTimerRemaining = remaining;
-        });
-      }
+      unawaited(musicPlayer.pause());
+      showMessage(
+        tr(
+          'Timer zakończony. Muzyka została zapauzowana.',
+          'Sleep timer finished. Music paused.',
+        ),
+      );
     });
   }
 
@@ -601,7 +591,9 @@ class _MainScreenState extends State<MainScreen>
   Future<void> showSleepTimerDialog() async {
     final controller = TextEditingController();
     final active = sleepTimerEnd != null;
-    final remaining = sleepTimerRemaining;
+    final remaining = active
+        ? sleepTimerEnd!.difference(DateTime.now())
+        : Duration.zero;
 
     await showDialog<void>(
       context: context,
@@ -730,7 +722,7 @@ class _MainScreenState extends State<MainScreen>
     _playlistCloudAnimation = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3200),
-    )..repeat(reverse: true);
+    );
     createService();
     loadLocalTracks();
     refreshLiked();
@@ -758,7 +750,13 @@ class _MainScreenState extends State<MainScreen>
       lastPosition = null;
     }
 
-    isActuallyPlaying = playing;
+    if (isActuallyPlaying != playing) {
+      if (mounted) {
+        setState(() => isActuallyPlaying = playing);
+      } else {
+        isActuallyPlaying = playing;
+      }
+    }
     unawaited(updateMediaPlaybackState(force: true));
   }
 
@@ -989,6 +987,7 @@ class _MainScreenState extends State<MainScreen>
     _playlistCloudAnimation.dispose();
 
     sleepTimer?.cancel();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
@@ -1578,6 +1577,7 @@ class _MainScreenState extends State<MainScreen>
     final id = album['id']?.toString();
     if (id == null || id.isEmpty) return;
 
+    _playlistCloudAnimation.stop();
     setState(() {
       selectedAlbum = Map<String, dynamic>.from(album as Map);
       selectedPlaylist = null;
@@ -1596,9 +1596,13 @@ class _MainScreenState extends State<MainScreen>
       selectedAlbum = null;
       playlistSongsFuture = navidrome.getPlaylistSongs(id);
     });
+    if (!_playlistCloudAnimation.isAnimating) {
+      _playlistCloudAnimation.repeat(reverse: true);
+    }
   }
 
   void closeDetails() {
+    _playlistCloudAnimation.stop();
     setState(() {
       selectedAlbum = null;
       selectedPlaylist = null;
@@ -1806,6 +1810,7 @@ class _MainScreenState extends State<MainScreen>
               label: labels[i],
               selected: page == i,
               onTap: () {
+                _playlistCloudAnimation.stop();
                 setState(() {
                   page = i;
                   selectedAlbum = null;
@@ -2310,10 +2315,17 @@ class _MainScreenState extends State<MainScreen>
           );
         }
 
-        return Wrap(
-          spacing: 18,
-          runSpacing: 18,
-          children: albums.map((album) => albumCard(album)).toList(),
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 210,
+            mainAxisSpacing: 18,
+            crossAxisSpacing: 18,
+            childAspectRatio: 0.8,
+          ),
+          itemCount: albums.length,
+          itemBuilder: (context, index) => albumCard(albums[index]),
         );
       },
     );
@@ -2503,6 +2515,27 @@ class _MainScreenState extends State<MainScreen>
     );
   }
 
+  void _updateSearch(String value) {
+    final query = value.trim();
+    _searchDebounce?.cancel();
+
+    setState(() {
+      search = query;
+      searchFuture = query.isEmpty || service == null
+          ? Future.value(<dynamic>[])
+          : null;
+    });
+
+    if (query.isEmpty || service == null) return;
+
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      final activeService = service;
+      if (!mounted || activeService == null || query != search) return;
+      final result = activeService.searchSongs(query);
+      setState(() => searchFuture = result);
+    });
+  }
+
   Widget searchPage() {
     return Padding(
       padding: EdgeInsets.all(38),
@@ -2518,14 +2551,7 @@ class _MainScreenState extends State<MainScreen>
           ),
           SizedBox(height: 25),
           TextField(
-            onChanged: (value) {
-              setState(() {
-                search = value.trim();
-                searchFuture = search.isEmpty || service == null
-                    ? Future.value(<dynamic>[])
-                    : service!.searchSongs(search);
-              });
-            },
+            onChanged: _updateSearch,
             decoration: InputDecoration(
               hintText: tr(
                 'Wpisz tytuł lub wykonawcę...',
@@ -2550,6 +2576,8 @@ class _MainScreenState extends State<MainScreen>
                     ),
                     style: TextStyle(color: muted),
                   )
+                : searchFuture == null
+                ? Center(child: CircularProgressIndicator())
                 : FutureBuilder<List<dynamic>>(
                     future: searchFuture,
                     builder: (context, snapshot) {
@@ -2580,10 +2608,10 @@ class _MainScreenState extends State<MainScreen>
                         );
                       }
 
-                      return ListView(
-                        children: songs
-                            .map((song) => songTile(song, songs))
-                            .toList(),
+                      return ListView.builder(
+                        itemCount: songs.length,
+                        itemBuilder: (context, index) =>
+                            songTile(songs[index], songs),
                       );
                     },
                   ),
