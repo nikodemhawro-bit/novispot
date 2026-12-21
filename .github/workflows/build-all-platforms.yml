@@ -137,7 +137,7 @@ jobs:
           content = path.read_text()
           updated, count = re.subn(
               r'(id\(["\']com\.android\.application["\']\)\s+version\s+)["\'][^"\']+["\']',
-              r'\\g<1>"8.11.1"',
+              r'\g<1>"8.11.1"',
               content,
           )
           if count != 1:
