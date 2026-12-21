@@ -2100,6 +2100,9 @@ class _MainScreenState extends State<MainScreen>
                         Image.network(
                           service!.getCoverArtUrl(featuredCover).toString(),
                           fit: BoxFit.cover,
+                          cacheWidth: 660,
+                          cacheHeight: 660,
+                          filterQuality: FilterQuality.medium,
                           errorBuilder: (context, error, stack) =>
                               _coverPlaceholder(),
                         )
@@ -2353,6 +2356,9 @@ class _MainScreenState extends State<MainScreen>
                     : Image.network(
                         service!.getCoverArtUrl(coverId).toString(),
                         fit: BoxFit.cover,
+                        cacheWidth: 360,
+                        cacheHeight: 360,
+                        filterQuality: FilterQuality.medium,
                         errorBuilder: (context, error, stack) =>
                             _coverPlaceholder(),
                       ),
@@ -2787,6 +2793,9 @@ class _MainScreenState extends State<MainScreen>
                           ? Image.file(
                               File(song['coverPath'].toString()),
                               fit: BoxFit.cover,
+                              cacheWidth: 96,
+                              cacheHeight: 96,
+                              filterQuality: FilterQuality.medium,
                               errorBuilder: (context, error, stack) =>
                                   _coverPlaceholder(),
                             )
@@ -2796,6 +2805,9 @@ class _MainScreenState extends State<MainScreen>
                           : Image.network(
                               service!.getCoverArtUrl(coverId).toString(),
                               fit: BoxFit.cover,
+                              cacheWidth: 96,
+                              cacheHeight: 96,
+                              filterQuality: FilterQuality.medium,
                               errorBuilder: (context, error, stack) =>
                                   _coverPlaceholder(),
                             )),
@@ -2920,7 +2932,12 @@ class _MainScreenState extends State<MainScreen>
                     color: surface,
                     child: Icon(Icons.queue_music, size: 28),
                   )
-                : Image.file(file, fit: BoxFit.cover),
+                : Image.file(
+                    file,
+                    fit: BoxFit.cover,
+                    cacheWidth: 104,
+                    cacheHeight: 104,
+                  ),
           ),
         );
       },
@@ -2970,7 +2987,12 @@ class _MainScreenState extends State<MainScreen>
                               color: primaryText,
                             ),
                           )
-                        : Image.file(file, fit: BoxFit.cover),
+                        : Image.file(
+                            file,
+                            fit: BoxFit.cover,
+                            cacheWidth: 328,
+                            cacheHeight: 328,
+                          ),
                   ),
                 ),
               ),
@@ -3395,6 +3417,9 @@ class _MainScreenState extends State<MainScreen>
                                             .getCoverArtUrl(coverId)
                                             .toString(),
                                         fit: BoxFit.cover,
+                                        cacheWidth: 96,
+                                        cacheHeight: 96,
+                                        filterQuality: FilterQuality.medium,
                                         errorBuilder: (context, error, stack) =>
                                             _coverPlaceholder(),
                                       )),
