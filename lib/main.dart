@@ -88,6 +88,13 @@ ThemeData buildNovispotTheme(String selectedTheme) {
       thumbColor: primaryText,
       overlayColor: primaryText.withOpacity(0.12),
     ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+        TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+      },
+    ),
   );
 }
 
@@ -549,6 +556,7 @@ class _MainScreenState extends State<MainScreen>
   final MusicPlayerService musicPlayer = MusicPlayerService();
 
   Timer? sleepTimer;
+  Timer? _searchDebounce;
   DateTime? sleepTimerEnd;
   Duration sleepTimerRemaining = Duration.zero;
 
@@ -560,40 +568,22 @@ class _MainScreenState extends State<MainScreen>
       sleepTimerEnd = DateTime.now().add(sleepTimerRemaining);
     });
 
-    sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      final end = sleepTimerEnd;
-      if (end == null) {
-        timer.cancel();
-        return;
-      }
+    sleepTimer = Timer(sleepTimerRemaining, () {
+      if (!mounted) return;
 
-      final remaining = end.difference(DateTime.now());
+      setState(() {
+        sleepTimer = null;
+        sleepTimerEnd = null;
+        sleepTimerRemaining = Duration.zero;
+      });
 
-      if (remaining <= Duration.zero) {
-        timer.cancel();
-        if (!mounted) return;
-
-        setState(() {
-          sleepTimer = null;
-          sleepTimerEnd = null;
-          sleepTimerRemaining = Duration.zero;
-        });
-
-        unawaited(musicPlayer.pause());
-        showMessage(
-          tr(
-            'Timer zakończony. Muzyka została zapauzowana.',
-            'Sleep timer finished. Music paused.',
-          ),
-        );
-        return;
-      }
-
-      if (mounted) {
-        setState(() {
-          sleepTimerRemaining = remaining;
-        });
-      }
+      unawaited(musicPlayer.pause());
+      showMessage(
+        tr(
+          'Timer zakończony. Muzyka została zapauzowana.',
+          'Sleep timer finished. Music paused.',
+        ),
+      );
     });
   }
 
@@ -601,7 +591,9 @@ class _MainScreenState extends State<MainScreen>
   Future<void> showSleepTimerDialog() async {
     final controller = TextEditingController();
     final active = sleepTimerEnd != null;
-    final remaining = sleepTimerRemaining;
+    final remaining = active
+        ? sleepTimerEnd!.difference(DateTime.now())
+        : Duration.zero;
 
     await showDialog<void>(
       context: context,
@@ -730,7 +722,7 @@ class _MainScreenState extends State<MainScreen>
     _playlistCloudAnimation = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3200),
-    )..repeat(reverse: true);
+    );
     createService();
     loadLocalTracks();
     refreshLiked();
@@ -758,7 +750,13 @@ class _MainScreenState extends State<MainScreen>
       lastPosition = null;
     }
 
-    isActuallyPlaying = playing;
+    if (isActuallyPlaying != playing) {
+      if (mounted) {
+        setState(() => isActuallyPlaying = playing);
+      } else {
+        isActuallyPlaying = playing;
+      }
+    }
     unawaited(updateMediaPlaybackState(force: true));
   }
 
@@ -989,6 +987,7 @@ class _MainScreenState extends State<MainScreen>
     _playlistCloudAnimation.dispose();
 
     sleepTimer?.cancel();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
@@ -1578,6 +1577,7 @@ class _MainScreenState extends State<MainScreen>
     final id = album['id']?.toString();
     if (id == null || id.isEmpty) return;
 
+    _playlistCloudAnimation.stop();
     setState(() {
       selectedAlbum = Map<String, dynamic>.from(album as Map);
       selectedPlaylist = null;
@@ -1596,9 +1596,13 @@ class _MainScreenState extends State<MainScreen>
       selectedAlbum = null;
       playlistSongsFuture = navidrome.getPlaylistSongs(id);
     });
+    if (!_playlistCloudAnimation.isAnimating) {
+      _playlistCloudAnimation.repeat(reverse: true);
+    }
   }
 
   void closeDetails() {
+    _playlistCloudAnimation.stop();
     setState(() {
       selectedAlbum = null;
       selectedPlaylist = null;
@@ -1722,7 +1726,38 @@ class _MainScreenState extends State<MainScreen>
             child: Row(
               children: [
                 sidebar(),
-                Expanded(child: content()),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    reverseDuration: const Duration(milliseconds: 190),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) {
+                      final slide = Tween<Offset>(
+                        begin: const Offset(0.012, 0),
+                        end: Offset.zero,
+                      ).animate(
+                        CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOutCubic,
+                        ),
+                      );
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: slide,
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: KeyedSubtree(
+                      key: ValueKey(
+                        '${page}|${selectedAlbum?["id"] ?? ""}|${selectedPlaylist?["id"] ?? ""}',
+                      ),
+                      child: content(),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1806,6 +1841,7 @@ class _MainScreenState extends State<MainScreen>
               label: labels[i],
               selected: page == i,
               onTap: () {
+                _playlistCloudAnimation.stop();
                 setState(() {
                   page = i;
                   selectedAlbum = null;
@@ -1873,6 +1909,7 @@ class _MainScreenState extends State<MainScreen>
                 IconButton(
                   tooltip: tr('Ustawienia', 'Settings'),
                   onPressed: () {
+                    _playlistCloudAnimation.stop();
                     setState(() {
                       page = 6;
                       selectedAlbum = null;
@@ -2095,6 +2132,9 @@ class _MainScreenState extends State<MainScreen>
                         Image.network(
                           service!.getCoverArtUrl(featuredCover).toString(),
                           fit: BoxFit.cover,
+                          cacheWidth: 660,
+                          cacheHeight: 660,
+                          filterQuality: FilterQuality.medium,
                           errorBuilder: (context, error, stack) =>
                               _coverPlaceholder(),
                         )
@@ -2310,10 +2350,17 @@ class _MainScreenState extends State<MainScreen>
           );
         }
 
-        return Wrap(
-          spacing: 18,
-          runSpacing: 18,
-          children: albums.map((album) => albumCard(album)).toList(),
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 210,
+            mainAxisSpacing: 18,
+            crossAxisSpacing: 18,
+            childAspectRatio: 0.8,
+          ),
+          itemCount: albums.length,
+          itemBuilder: (context, index) => albumCard(albums[index]),
         );
       },
     );
@@ -2341,6 +2388,9 @@ class _MainScreenState extends State<MainScreen>
                     : Image.network(
                         service!.getCoverArtUrl(coverId).toString(),
                         fit: BoxFit.cover,
+                        cacheWidth: 360,
+                        cacheHeight: 360,
+                        filterQuality: FilterQuality.medium,
                         errorBuilder: (context, error, stack) =>
                             _coverPlaceholder(),
                       ),
@@ -2503,6 +2553,27 @@ class _MainScreenState extends State<MainScreen>
     );
   }
 
+  void _updateSearch(String value) {
+    final query = value.trim();
+    _searchDebounce?.cancel();
+
+    setState(() {
+      search = query;
+      searchFuture = query.isEmpty || service == null
+          ? Future.value(<dynamic>[])
+          : null;
+    });
+
+    if (query.isEmpty || service == null) return;
+
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      final activeService = service;
+      if (!mounted || activeService == null || query != search) return;
+      final result = activeService.searchSongs(query);
+      setState(() => searchFuture = result);
+    });
+  }
+
   Widget searchPage() {
     return Padding(
       padding: EdgeInsets.all(38),
@@ -2518,14 +2589,7 @@ class _MainScreenState extends State<MainScreen>
           ),
           SizedBox(height: 25),
           TextField(
-            onChanged: (value) {
-              setState(() {
-                search = value.trim();
-                searchFuture = search.isEmpty || service == null
-                    ? Future.value(<dynamic>[])
-                    : service!.searchSongs(search);
-              });
-            },
+            onChanged: _updateSearch,
             decoration: InputDecoration(
               hintText: tr(
                 'Wpisz tytuł lub wykonawcę...',
@@ -2550,6 +2614,8 @@ class _MainScreenState extends State<MainScreen>
                     ),
                     style: TextStyle(color: muted),
                   )
+                : searchFuture == null
+                ? Center(child: CircularProgressIndicator())
                 : FutureBuilder<List<dynamic>>(
                     future: searchFuture,
                     builder: (context, snapshot) {
@@ -2580,10 +2646,10 @@ class _MainScreenState extends State<MainScreen>
                         );
                       }
 
-                      return ListView(
-                        children: songs
-                            .map((song) => songTile(song, songs))
-                            .toList(),
+                      return ListView.builder(
+                        itemCount: songs.length,
+                        itemBuilder: (context, index) =>
+                            songTile(songs[index], songs),
                       );
                     },
                   ),
@@ -2759,6 +2825,9 @@ class _MainScreenState extends State<MainScreen>
                           ? Image.file(
                               File(song['coverPath'].toString()),
                               fit: BoxFit.cover,
+                              cacheWidth: 96,
+                              cacheHeight: 96,
+                              filterQuality: FilterQuality.medium,
                               errorBuilder: (context, error, stack) =>
                                   _coverPlaceholder(),
                             )
@@ -2768,6 +2837,9 @@ class _MainScreenState extends State<MainScreen>
                           : Image.network(
                               service!.getCoverArtUrl(coverId).toString(),
                               fit: BoxFit.cover,
+                              cacheWidth: 96,
+                              cacheHeight: 96,
+                              filterQuality: FilterQuality.medium,
                               errorBuilder: (context, error, stack) =>
                                   _coverPlaceholder(),
                             )),
@@ -2892,7 +2964,12 @@ class _MainScreenState extends State<MainScreen>
                     color: surface,
                     child: Icon(Icons.queue_music, size: 28),
                   )
-                : Image.file(file, fit: BoxFit.cover),
+                : Image.file(
+                    file,
+                    fit: BoxFit.cover,
+                    cacheWidth: 104,
+                    cacheHeight: 104,
+                  ),
           ),
         );
       },
@@ -2942,7 +3019,12 @@ class _MainScreenState extends State<MainScreen>
                               color: primaryText,
                             ),
                           )
-                        : Image.file(file, fit: BoxFit.cover),
+                        : Image.file(
+                            file,
+                            fit: BoxFit.cover,
+                            cacheWidth: 328,
+                            cacheHeight: 328,
+                          ),
                   ),
                 ),
               ),
@@ -3333,6 +3415,7 @@ class _MainScreenState extends State<MainScreen>
                 ? songForCover['coverPath']?.toString()
                 : null,
             baseColor: panel,
+            isPlaying: isActuallyPlaying && currentSong != null,
           ),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
@@ -3366,6 +3449,9 @@ class _MainScreenState extends State<MainScreen>
                                             .getCoverArtUrl(coverId)
                                             .toString(),
                                         fit: BoxFit.cover,
+                                        cacheWidth: 96,
+                                        cacheHeight: 96,
+                                        filterQuality: FilterQuality.medium,
                                         errorBuilder: (context, error, stack) =>
                                             _coverPlaceholder(),
                                       )),
@@ -3557,6 +3643,7 @@ class _MainScreenState extends State<MainScreen>
                               child: WavyProgressBar(
                                 value: currentMs,
                                 max: maxMs,
+                                isPlaying: isActuallyPlaying && currentSong != null,
                                 coverUrl: coverId == null || service == null
                                     ? null
                                     : service!
@@ -3612,6 +3699,7 @@ class _PlayerBarWaveBackground extends StatefulWidget {
   final String? coverUrl;
   final String? coverPath;
   final Color baseColor;
+  final bool isPlaying;
 
   const _PlayerBarWaveBackground({
     required this.positionStream,
@@ -3619,6 +3707,7 @@ class _PlayerBarWaveBackground extends StatefulWidget {
     required this.coverUrl,
     required this.coverPath,
     required this.baseColor,
+    required this.isPlaying,
   });
 
   @override
@@ -3636,7 +3725,18 @@ class _PlayerBarWaveBackgroundState extends State<_PlayerBarWaveBackground>
     animation = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2600),
-    )..repeat();
+    );
+    if (widget.isPlaying) animation.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PlayerBarWaveBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying && !animation.isAnimating) {
+      animation.repeat();
+    } else if (!widget.isPlaying && animation.isAnimating) {
+      animation.stop();
+    }
   }
 
   @override
@@ -3680,22 +3780,30 @@ class _PlayerBarWaveBackgroundState extends State<_PlayerBarWaveBackground>
                           ),
                           child: ImageFiltered(
                             imageFilter: ui.ImageFilter.blur(
-                              sigmaX: 38,
-                              sigmaY: 38,
+                              sigmaX: 24,
+                              sigmaY: 24,
                             ),
-                            child: widget.coverPath != null
-                                ? Image.file(
-                                    File(widget.coverPath!),
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stack) =>
-                                        ColoredBox(color: widget.baseColor),
-                                  )
-                                : Image.network(
-                                    widget.coverUrl!,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stack) =>
-                                        ColoredBox(color: widget.baseColor),
-                                  ),
+                            child: RepaintBoundary(
+                              child: widget.coverPath != null
+                                  ? Image.file(
+                                      File(widget.coverPath!),
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 900,
+                                      cacheHeight: 224,
+                                      filterQuality: FilterQuality.low,
+                                      errorBuilder: (context, error, stack) =>
+                                          ColoredBox(color: widget.baseColor),
+                                    )
+                                  : Image.network(
+                                      widget.coverUrl!,
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 900,
+                                      cacheHeight: 224,
+                                      filterQuality: FilterQuality.low,
+                                      errorBuilder: (context, error, stack) =>
+                                          ColoredBox(color: widget.baseColor),
+                                    ),
+                            ),
                           ),
                         ),
                     ],
@@ -3726,8 +3834,8 @@ class _PlayerBarClipper extends CustomClipper<Path> {
     path.moveTo(0, 0);
     path.lineTo(x, 0);
 
-    for (int i = 1; i <= 80; i++) {
-      final y = size.height * i / 80;
+    for (int i = 1; i <= 32; i++) {
+      final y = size.height * i / 32;
       final wave = math.sin(y / size.height * math.pi * 2.5 + phase) * 9;
       path.lineTo((x + wave).clamp(0.0, size.width), y);
     }
@@ -3748,6 +3856,7 @@ class WavyProgressBar extends StatefulWidget {
   final String? coverUrl;
   final Color trackColor;
   final ValueChanged<double>? onSeek;
+  final bool isPlaying;
 
   const WavyProgressBar({
     super.key,
@@ -3756,6 +3865,7 @@ class WavyProgressBar extends StatefulWidget {
     required this.coverUrl,
     required this.trackColor,
     required this.onSeek,
+    required this.isPlaying,
   });
 
   @override
@@ -3772,7 +3882,18 @@ class _WavyProgressBarState extends State<WavyProgressBar>
     _animation = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1800),
-    )..repeat();
+    );
+    if (widget.isPlaying) _animation.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant WavyProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying && !_animation.isAnimating) {
+      _animation.repeat();
+    } else if (!widget.isPlaying && _animation.isAnimating) {
+      _animation.stop();
+    }
   }
 
   @override
