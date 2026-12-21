@@ -2983,6 +2983,31 @@ class _MainScreenState extends State<MainScreen>
         final file = snapshot.data;
         return AnimatedBuilder(
           animation: _playlistCloudAnimation,
+          child: RepaintBoundary(
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(13),
+                child: SizedBox.expand(
+                  child: file == null
+                      ? Container(
+                          color: surface,
+                          child: Icon(
+                            Icons.queue_music,
+                            size: 48,
+                            color: primaryText,
+                          ),
+                        )
+                      : Image.file(
+                          file,
+                          fit: BoxFit.cover,
+                          cacheWidth: 328,
+                          cacheHeight: 328,
+                        ),
+                ),
+              ),
+            ),
+          ),
           builder: (context, child) {
             final progress = Curves.easeInOut.transform(
               _playlistCloudAnimation.value,
@@ -3005,29 +3030,7 @@ class _MainScreenState extends State<MainScreen>
                   ),
                 ],
               ),
-              child: Padding(
-                padding: EdgeInsets.all(2),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(13),
-                  child: SizedBox.expand(
-                    child: file == null
-                        ? Container(
-                            color: surface,
-                            child: Icon(
-                              Icons.queue_music,
-                              size: 48,
-                              color: primaryText,
-                            ),
-                          )
-                        : Image.file(
-                            file,
-                            fit: BoxFit.cover,
-                            cacheWidth: 328,
-                            cacheHeight: 328,
-                          ),
-                  ),
-                ),
-              ),
+              child: child,
             );
           },
         );
