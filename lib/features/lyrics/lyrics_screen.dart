@@ -402,6 +402,9 @@ class _LyricsScreenState extends State<LyricsScreen> {
           ? Image.file(
               File(widget.coverPath!),
               fit: BoxFit.cover,
+              cacheWidth: (size * 2).round(),
+              cacheHeight: (size * 2).round(),
+              filterQuality: FilterQuality.medium,
               errorBuilder: (_, __, ___) => Container(
                 color: const Color(0xFF252525),
                 child: const Icon(
@@ -423,6 +426,9 @@ class _LyricsScreenState extends State<LyricsScreen> {
           : Image.network(
               widget.coverUrl!,
               fit: BoxFit.cover,
+              cacheWidth: (size * 2).round(),
+              cacheHeight: (size * 2).round(),
+              filterQuality: FilterQuality.medium,
               errorBuilder: (_, __, ___) => Container(
                 color: const Color(0xFF252525),
                 child: const Icon(
@@ -713,21 +719,29 @@ class _LyricsScreenState extends State<LyricsScreen> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: 65, sigmaY: 65),
-          child: widget.coverPath != null
+        RepaintBoundary(
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
+            child: widget.coverPath != null
               ? Image.file(
                   File(widget.coverPath!),
                   fit: BoxFit.cover,
+                  cacheWidth: 900,
+                  cacheHeight: 900,
+                  filterQuality: FilterQuality.low,
                   errorBuilder: (_, __, ___) =>
                       Container(color: const Color(0xFF101010)),
                 )
               : Image.network(
                   widget.coverUrl!,
                   fit: BoxFit.cover,
+                  cacheWidth: 900,
+                  cacheHeight: 900,
+                  filterQuality: FilterQuality.low,
                   errorBuilder: (_, __, ___) =>
                       Container(color: const Color(0xFF101010)),
                 ),
+          ),
         ),
         DecoratedBox(
           decoration: BoxDecoration(
