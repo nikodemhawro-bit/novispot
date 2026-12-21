@@ -5,13 +5,14 @@ on:
     branches:
       - "feature/**"
       - main
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: novispot-multiplatform-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   FLUTTER_VERSION: "3.47.9"
