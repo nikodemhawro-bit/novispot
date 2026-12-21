@@ -1728,8 +1728,8 @@ class _MainScreenState extends State<MainScreen>
                 sidebar(),
                 Expanded(
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 260),
-                    reverseDuration: const Duration(milliseconds: 190),
+                    duration: const Duration(milliseconds: 280),
+                    reverseDuration: const Duration(milliseconds: 210),
                     switchInCurve: Curves.easeOutCubic,
                     switchOutCurve: Curves.easeInCubic,
                     transitionBuilder: (child, animation) {
@@ -2674,8 +2674,8 @@ class _MainScreenState extends State<MainScreen>
             });
           },
           child: AnimatedContainer(
-            duration: Duration(milliseconds: 220),
-            curve: Curves.easeInOut,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
             padding: EdgeInsets.symmetric(vertical: 13),
             decoration: BoxDecoration(
               color: selected ? primaryText : Colors.transparent,
@@ -4267,7 +4267,7 @@ class _NavItemState extends State<_NavItem> {
         onEnter: (_) => setState(() => hovered = true),
         onExit: (_) => setState(() => hovered = false),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 210),
           curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
             color: background,
@@ -4294,7 +4294,8 @@ class _NavItemState extends State<_NavItem> {
                 child: Row(
                   children: [
                     AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
+                      duration: const Duration(milliseconds: 210),
+                      curve: Curves.easeOutCubic,
                       width: 3,
                       height: 19,
                       decoration: BoxDecoration(
@@ -4354,9 +4355,11 @@ class _HoverCardState extends State<_HoverCard> {
       onExit: (_) => setState(() => hovered = false),
       child: AnimatedScale(
         scale: hovered ? 1.035 : 1,
-        duration: Duration(milliseconds: 160),
+        duration: const Duration(milliseconds: 190),
+        curve: Curves.easeOutCubic,
         child: AnimatedContainer(
-          duration: Duration(milliseconds: 160),
+          duration: const Duration(milliseconds: 190),
+          curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
             color: hovered ? surface : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
