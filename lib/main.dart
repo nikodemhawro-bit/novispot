@@ -1726,7 +1726,38 @@ class _MainScreenState extends State<MainScreen>
             child: Row(
               children: [
                 sidebar(),
-                Expanded(child: content()),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    reverseDuration: const Duration(milliseconds: 190),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) {
+                      final slide = Tween<Offset>(
+                        begin: const Offset(0.012, 0),
+                        end: Offset.zero,
+                      ).animate(
+                        CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOutCubic,
+                        ),
+                      );
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: slide,
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: KeyedSubtree(
+                      key: ValueKey(
+                        '${page}|${selectedAlbum?["id"] ?? ""}|${selectedPlaylist?["id"] ?? ""}',
+                      ),
+                      child: content(),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1878,6 +1909,7 @@ class _MainScreenState extends State<MainScreen>
                 IconButton(
                   tooltip: tr('Ustawienia', 'Settings'),
                   onPressed: () {
+                    _playlistCloudAnimation.stop();
                     setState(() {
                       page = 6;
                       selectedAlbum = null;
