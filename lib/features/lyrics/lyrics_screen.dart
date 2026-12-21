@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
@@ -43,6 +44,18 @@ class _LyricsScreenState extends State<LyricsScreen> {
   String? plainLyrics;
   List<_LyricLine> lines = [];
   bool synced = false;
+  bool _fetchInProgress = false;
+  bool _retryScheduled = false;
+  int _retryAttempt = 0;
+  Timer? _retryTimer;
+
+  static const List<Duration> _retryDelays = [
+    Duration(seconds: 20),
+    Duration(seconds: 45),
+    Duration(seconds: 90),
+    Duration(minutes: 3),
+    Duration(minutes: 5),
+  ];
 
   final Map<int, GlobalKey> _lineKeys = {};
   int _lastCenteredIndex = -2;
@@ -57,7 +70,24 @@ class _LyricsScreenState extends State<LyricsScreen> {
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
     super.dispose();
+  }
+
+  void _scheduleLyricsRetry() {
+    if (!mounted || _retryAttempt >= _retryDelays.length) {
+      if (mounted) setState(() => _retryScheduled = false);
+      return;
+    }
+
+    final delay = _retryDelays[_retryAttempt++];
+    _retryTimer?.cancel();
+    setState(() => _retryScheduled = true);
+    _retryTimer = Timer(delay, () {
+      if (!mounted) return;
+      setState(() => _retryScheduled = false);
+      fetchLyrics(resetRetry: false);
+    });
   }
 
   Future<Map<String, dynamic>?> _requestExact() async {
@@ -199,26 +229,41 @@ class _LyricsScreenState extends State<LyricsScreen> {
     });
   }
 
-  Future<void> fetchLyrics() async {
+  Future<void> fetchLyrics({bool resetRetry = true}) async {
+    if (_fetchInProgress) return;
+
+    if (resetRetry) {
+      _retryTimer?.cancel();
+      _retryAttempt = 0;
+      _retryScheduled = false;
+    }
+
+    _fetchInProgress = true;
+
     if (widget.title.trim().isEmpty) {
-      if (!mounted) return;
-      setState(() {
-        loading = false;
-        error = pl ? 'Brakuje tytułu utworu.' : 'Missing track title.';
-      });
+      if (mounted) {
+        setState(() {
+          loading = false;
+          error = pl ? 'Brakuje tytułu utworu.' : 'Missing track title.';
+        });
+      }
+      _fetchInProgress = false;
       return;
     }
 
-    setState(() {
-      loading = true;
-      error = null;
-    });
+    if (mounted) {
+      setState(() {
+        loading = true;
+        error = null;
+      });
+    }
 
-    final cached = await _readLyricsCache();
-    if (!mounted) return;
-    if (cached != null) _applyLyricsResult(cached);
-
+    Map<String, dynamic>? cached;
     try {
+      cached = await _readLyricsCache();
+      if (!mounted) return;
+      if (cached != null) _applyLyricsResult(cached);
+
       var result = await _requestExact();
       result ??= await _searchLyrics();
 
@@ -231,10 +276,19 @@ class _LyricsScreenState extends State<LyricsScreen> {
                 ? 'Nie znaleziono tekstu tej piosenki.'
                 : 'Lyrics not found.';
           });
+        } else {
+          setState(() {
+            loading = false;
+            error = null;
+          });
         }
+        _scheduleLyricsRetry();
         return;
       }
 
+      _retryTimer?.cancel();
+      _retryAttempt = 0;
+      _retryScheduled = false;
       await _saveLyricsCache(result);
       if (!mounted) return;
       _applyLyricsResult(result);
@@ -249,10 +303,13 @@ class _LyricsScreenState extends State<LyricsScreen> {
         setState(() {
           loading = false;
           error = pl
-              ? 'Nie udało się pobrać tekstu. Sprawdź internet.'
-              : 'Could not load lyrics. Check your connection.';
+              ? 'Nie udało się pobrać tekstu. Sprawdzę ponownie.'
+              : 'Could not load lyrics. Will retry automatically.';
         });
       }
+      _scheduleLyricsRetry();
+    } finally {
+      _fetchInProgress = false;
     }
   }
 
@@ -345,6 +402,9 @@ class _LyricsScreenState extends State<LyricsScreen> {
           ? Image.file(
               File(widget.coverPath!),
               fit: BoxFit.cover,
+              cacheWidth: (size * 2).round(),
+              cacheHeight: (size * 2).round(),
+              filterQuality: FilterQuality.medium,
               errorBuilder: (_, __, ___) => Container(
                 color: const Color(0xFF252525),
                 child: const Icon(
@@ -366,6 +426,9 @@ class _LyricsScreenState extends State<LyricsScreen> {
           : Image.network(
               widget.coverUrl!,
               fit: BoxFit.cover,
+              cacheWidth: (size * 2).round(),
+              cacheHeight: (size * 2).round(),
+              filterQuality: FilterQuality.medium,
               errorBuilder: (_, __, ___) => Container(
                 color: const Color(0xFF252525),
                 child: const Icon(
@@ -552,6 +615,16 @@ class _LyricsScreenState extends State<LyricsScreen> {
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white, fontSize: 16),
               ),
+              if (_retryScheduled) ...[
+                const SizedBox(height: 10),
+                Text(
+                  pl
+                      ? 'Automatycznie ponowię wyszukiwanie.'
+                      : 'I will automatically search again.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: muted, fontSize: 13),
+                ),
+              ],
               const SizedBox(height: 20),
               OutlinedButton(
                 onPressed: fetchLyrics,
@@ -646,21 +719,29 @@ class _LyricsScreenState extends State<LyricsScreen> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: 65, sigmaY: 65),
-          child: widget.coverPath != null
+        RepaintBoundary(
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
+            child: widget.coverPath != null
               ? Image.file(
                   File(widget.coverPath!),
                   fit: BoxFit.cover,
+                  cacheWidth: 900,
+                  cacheHeight: 900,
+                  filterQuality: FilterQuality.low,
                   errorBuilder: (_, __, ___) =>
                       Container(color: const Color(0xFF101010)),
                 )
               : Image.network(
                   widget.coverUrl!,
                   fit: BoxFit.cover,
+                  cacheWidth: 900,
+                  cacheHeight: 900,
+                  filterQuality: FilterQuality.low,
                   errorBuilder: (_, __, ___) =>
                       Container(color: const Color(0xFF101010)),
                 ),
+          ),
         ),
         DecoratedBox(
           decoration: BoxDecoration(
