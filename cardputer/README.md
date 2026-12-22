@@ -6,22 +6,33 @@ This is not a Flutter app port.
 ## Implemented
 
 - Cardputer ADV display and keyboard UI.
-- `L` toggles the Lyrics screen.
-- `Fn + .` opens/closes the music panel (down arrow).
-- `Fn + ;` returns/back-navigates (up arrow).
-- `W` / `S` move through lists; `Enter` selects.
-- `Space` toggles playback; `Fn + ,` / `Fn + /` change tracks; `+` / `-` adjust volume.
-- microSD initialization using the Cardputer pinout.
-- M3U playlist discovery/loading and local MP3/WAV browsing.
-- Sidecar LRC parsing and line highlighting against the decoded audio clock.
-- MP3/WAV decoding through ESP8266Audio 1.9.7 and the M5Unified speaker output adapter.
-- Basic play/pause, next/previous, volume, and playback progress.
+- Local MP3/WAV playback from microSD and M3U playlists.
+- Sidecar LRC parsing and line highlighting for local tracks.
+- Navidrome connection over Wi-Fi using the Subsonic-compatible API.
+- Navidrome song search result loading and MP3 HTTP streaming.
+- Previous/next navigation and play/pause for local and Navidrome tracks.
+- ESP8266Audio decoding through the M5Unified speaker output adapter.
+
+## Navidrome setup
+
+1. Copy `config.example.h` to `src/config.h`.
+2. Fill in the Wi-Fi SSID/password and the Navidrome base URL, username and password.
+3. Build and flash the firmware.
+4. On the player screen, press `R`. The Cardputer connects to Wi-Fi and loads up to 100 results from the initial Subsonic search query.
+5. Use `W` / `S` to move and `Enter` to play a result. Previous/next use `Fn + ,` / `Fn + /`.
+
+Example server URL: `http://192.168.1.50:4533` (use the actual LAN address and port of your Navidrome server). The Cardputer and server must be reachable on the same network. Tailscale is not built into this firmware.
+
+Do not commit `src/config.h`: it contains private credentials and is ignored by git. The checked-in `config.example.h` contains placeholders only.
+
+Current integration is an initial working slice, not the finished Navidrome experience: the first search query is currently hard-coded to `a`; album/artist browsing, editable search, cover art, remote lyrics, caching and reconnect handling are still pending. Streaming requires the Navidrome server to be reachable over HTTP from the Cardputer.
 
 ## Keyboard map
 
 | Key | Action |
 | --- | --- |
-| `L` | Toggle Lyrics |
+| `R` | Connect to Wi-Fi and load Navidrome results |
+| `L` | Toggle local LRC lyrics |
 | `Fn + .` (down arrow) | Open/close music panel |
 | `Fn + ;` (up arrow) | Back / return to player |
 | `Fn + ,` / `Fn + /` | Previous / next track |
@@ -44,15 +55,12 @@ Audio output options:
   to it over the analog jack. Pair the headphones/speaker with the transmitter
   itself; the Cardputer does not perform the Bluetooth pairing.
 
-BLE remains available for low-bandwidth controls/devices, not music streaming
-to standard A2DP headphones.
-
 ## Build
 
 ```sh
 cd cardputer
-pio run
-pio run -t upload
+pio run -e m5stack-cardputer
+pio run -e m5stack-cardputer -t upload
 pio device monitor
 ```
 
@@ -75,21 +83,20 @@ M3U files contain one audio path or filename per line. Absolute paths are
 accepted; relative names are resolved under `/Music` and then `/`.
 LRC files use the same basename as their audio file.
 
-## Known limitations / next milestones
+## Remaining work
 
-- Current browser scans the top level of `/Music` and root only.
-- Navidrome Subsonic API, network streaming, cover art and library sync are not
-  yet implemented.
-- Seeking, shuffle/repeat, metadata-rich artist/album browsing and settings UI
-  are still pending.
-- Direct Bluetooth A2DP pairing is not possible with the ESP32-S3; use the
-  3.5 mm AUX Bluetooth transmitter route for wireless headphones.
+- Editable Navidrome search and full artist/album/library browsing.
+- Remote cover art and synchronized lyrics.
+- Better network buffering, reconnect and stream error handling.
+- Seeking, shuffle/repeat and settings UI.
+- Recursive microSD scanning.
 
 ## Dependencies and notices
 
 - M5Cardputer (M5Stack)
 - ESP8266Audio 1.9.7 (GPL-3.0; pinned because 2.x uses an incompatible I2S
   API with the documented Arduino-ESP32 toolchain)
+- ArduinoJson 7
 - M5Unified speaker adapter follows the M5Unified example and MIT license.
 
 When distributing firmware that includes ESP8266Audio, review and satisfy its
