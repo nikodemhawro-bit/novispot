@@ -292,9 +292,13 @@ void loop() {
     auto state = M5Cardputer.Keyboard.keysState();
 
     if (state.down) {
-      screen = Screen::Browser;
-      browserMode = BrowserMode::Playlists;
-      selected = 0;
+      if (screen == Screen::Browser) {
+        screen = Screen::Player;
+      } else {
+        screen = Screen::Browser;
+        browserMode = BrowserMode::Playlists;
+        selected = 0;
+      }
       render();
       delay(120);
       return;
@@ -312,8 +316,9 @@ void loop() {
     }
     if (state.word.size()) {
       for (char c : state.word) {
-        if ((c == 'l' || c == 'L') && screen == Screen::Player) {
-          screen = Screen::Lyrics;
+        if (c == 'l' || c == 'L') {
+          if (screen == Screen::Player) screen = Screen::Lyrics;
+          else if (screen == Screen::Lyrics) screen = Screen::Player;
           render();
         }
       }
