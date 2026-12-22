@@ -32,6 +32,7 @@ uint8_t selected = 0;
 size_t currentTrackIndex = 0;
 int lastLyricsLine = -2;
 uint32_t lastUiUpdate = 0;
+uint8_t playerVolume = 190;
 String currentTrack;
 String currentTrackPath;
 String currentPlaylist;
@@ -350,6 +351,26 @@ void loop() {
       delay(120);
       return;
     }
+    if (state.left && screen == Screen::Player && !tracks.empty()) {
+      currentTrackIndex = currentTrackIndex == 0 ? tracks.size() - 1 : currentTrackIndex - 1;
+      currentTrackPath = tracks[currentTrackIndex];
+      currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf('/') + 1);
+      lyricsAvailable = loadLyrics(currentTrackPath);
+      audioPlayFile(currentTrackPath);
+      render();
+      delay(100);
+      return;
+    }
+    if (state.right && screen == Screen::Player && !tracks.empty()) {
+      currentTrackIndex = (currentTrackIndex + 1) % tracks.size();
+      currentTrackPath = tracks[currentTrackIndex];
+      currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf('/') + 1);
+      lyricsAvailable = loadLyrics(currentTrackPath);
+      audioPlayFile(currentTrackPath);
+      render();
+      delay(100);
+      return;
+    }
     if (state.up || state.esc) {
       if (screen == Screen::Browser && browserMode == BrowserMode::Tracks) {
         browserMode = BrowserMode::Playlists;
@@ -363,7 +384,13 @@ void loop() {
     }
     if (state.word.size()) {
       for (char c : state.word) {
-        if (c == 'l' || c == 'L') {
+        if ((c == '+' || c == '=') && screen == Screen::Player) {
+          playerVolume = playerVolume > 235 ? 255 : playerVolume + 20;
+          audioSetVolume(playerVolume);
+        } else if ((c == '-' || c == '_') && screen == Screen::Player) {
+          playerVolume = playerVolume < 20 ? 0 : playerVolume - 20;
+          audioSetVolume(playerVolume);
+        } else if (c == 'l' || c == 'L') {
           if (screen == Screen::Player) screen = Screen::Lyrics;
           else if (screen == Screen::Lyrics) screen = Screen::Player;
           render();
