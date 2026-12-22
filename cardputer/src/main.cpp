@@ -379,7 +379,7 @@ void openSelected() {
 
 void setup() {
   auto cfg = M5.config();
-  M5Cardputer.begin(cfg);
+  M5Cardputer.begin(cfg, true);  // Explicitly initialize the Cardputer keyboard.
   // Native Cardputer ADV landscape: 240x135. Rotation 1 makes it portrait (135x240).
   M5Cardputer.Display.setRotation(0);
   M5Cardputer.Display.setBrightness(100);
@@ -413,17 +413,10 @@ void loop() {
     render();
   }
 
-  // The upstream Cardputer library's isChange() compares only the number
-  // of held keys. Two different keys pressed with the same count can be missed.
-  // Compare the actual HID key set so every physical key transition is handled.
-  static String lastKeySignature;
-  auto state = M5Cardputer.Keyboard.keysState();
-  String keySignature;
-  for (uint8_t key : state.hid_keys) {
-    keySignature += String(key, HEX);
-    keySignature += ',';
-  }
-  if (keySignature.length() && keySignature != lastKeySignature) {
+  // Use the official M5Cardputer keyboard event API. The keyboard must be
+  // enabled in begin(cfg, true); isChange() detects press AND release events.
+  if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
+    Keyboard_Class::KeysState state = M5Cardputer.Keyboard.keysState();
 
     bool menuKeyPressed = false;
     for (char key : state.word) {
@@ -438,49 +431,7 @@ void loop() {
         selected = 0;
       }
       render();
-      delay(120);
-      lastKeySignature = keySignature;
-      return;
-    }
-    if (state.left && screen == Screen::Player && remoteMode && !remoteSongs.empty()) {
-      selected = selected == 0 ? remoteSongs.size() - 1 : selected - 1;
-      const NavidromeSong& song = remoteSongs[selected];
-      currentTrack = song.artist + " - " + song.title;
-      audioPlayUrl(navidromeStreamUrl(song.id));
-      render();
-      delay(100);
-      return;
-    }
-    if (state.left && screen == Screen::Player && !tracks.empty()) {
-      currentTrackIndex = currentTrackIndex == 0 ? tracks.size() - 1 : currentTrackIndex - 1;
-      currentTrackPath = tracks[currentTrackIndex];
-      currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf('/') + 1);
-      lyricsAvailable = loadLyrics(currentTrackPath);
-      audioPlayFile(currentTrackPath);
-      render();
-      delay(100);
-      return;
-    }
-    if (state.right && screen == Screen::Player && remoteMode && !remoteSongs.empty()) {
-      selected = (selected + 1) % remoteSongs.size();
-      const NavidromeSong& song = remoteSongs[selected];
-      currentTrack = song.artist + " - " + song.title;
-      audioPlayUrl(navidromeStreamUrl(song.id));
-      render();
-      delay(100);
-      return;
-    }
-    if (state.right && screen == Screen::Player && !tracks.empty()) {
-      currentTrackIndex = (currentTrackIndex + 1) % tracks.size();
-      currentTrackPath = tracks[currentTrackIndex];
-      currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf('/') + 1);
-      lyricsAvailable = loadLyrics(currentTrackPath);
-      audioPlayFile(currentTrackPath);
-      render();
-      delay(100);
-      return;
-    }
-    if (state.up || state.esc) {
+    } else if (state.up || state.esc) {
       if (screen == Screen::Browser && browserMode == BrowserMode::Tracks) {
         browserMode = BrowserMode::Playlists;
         selected = 0;
@@ -488,109 +439,107 @@ void loop() {
         screen = Screen::Player;
       }
       render();
-      delay(120);
-      return;
-    }
-    if (state.word.size()) {
-      for (char c : state.word) {
-        if ((c == 'r' || c == 'R') && screen == Screen::Player) {
+    } else {
+      if (state.left && screen == Screen::Player) {
+        if (remoteMode && !remoteSongs.empty()) {
+          selected = selected == 0 ? remoteSongs.size() - 1 : selected - 1;
+          const auto& song = remoteSongs[selected];
+          currentTrack = song.artist + " - " + song.title;
+          loadRemoteLyrics(song);
+          audioPlayUrl(navidromeStreamUrl(song.id));
+        } else if (!tracks.empty()) {
+          currentTrackIndex = currentTrackIndex == 0 ? tracks.size() - 1 : currentTrackIndex - 1;
+          currentTrackPath = tracks[currentTrackIndex];
+          currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf('/') + 1);
+          lyricsAvailable = loadLyrics(currentTrackPath);
+          audioPlayFile(currentTrackPath);
+        }
+        render();
+      } else if (state.right && screen == Screen::Player) {
+        if (remoteMode && !remoteSongs.empty()) {
+          selected = (selected + 1) % remoteSongs.size();
+          const auto& song = remoteSongs[selected];
+          currentTrack = song.artist + " - " + song.title;
+          loadRemoteLyrics(song);
+          audioPlayUrl(navidromeStreamUrl(song.id));
+        } else if (!tracks.empty()) {
+          currentTrackIndex = (currentTrackIndex + 1) % tracks.size();
+          currentTrackPath = tracks[currentTrackIndex];
+          currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf('/') + 1);
+          lyricsAvailable = loadLyrics(currentTrackPath);
+          audioPlayFile(currentTrackPath);
+        }
+        render();
+      }
+
+      for (char key : state.word) {
+        if ((key == 'r' || key == 'R') && screen == Screen::Player) {
           navidromeStatus = "Connecting Wi-Fi...";
           render();
           if (navidromeConnectWifi()) {
             navidromeQuery = "";
             screen = Screen::Search;
-          } else navidromeStatus = "Wi-Fi connection failed";
-          render();
-        } else if (screen == Screen::Search) {
-          if (c >= 32 && c <= 126 && navidromeQuery.length() < 48) {
-            navidromeQuery += c;
+          } else {
+            navidromeStatus = "Wi-Fi connection failed";
           }
           render();
-        }
-
-        if ((c == '+' || c == '=') && screen == Screen::Player) {
+        } else if (screen == Screen::Search && key >= 32 && key <= 126 &&
+                   navidromeQuery.length() < 48) {
+          navidromeQuery += key;
+          render();
+        } else if ((key == 'l' || key == 'L') && screen == Screen::Player) {
+          screen = Screen::Lyrics;
+          render();
+        } else if ((key == '+' || key == '=') && screen == Screen::Player) {
           playerVolume = playerVolume > 235 ? 255 : playerVolume + 20;
           audioSetVolume(playerVolume);
-        } else if ((c == '-' || c == '_') && screen == Screen::Player) {
+          render();
+        } else if ((key == '-' || key == '_') && screen == Screen::Player) {
           playerVolume = playerVolume < 20 ? 0 : playerVolume - 20;
           audioSetVolume(playerVolume);
-        } else if (c == 'l' || c == 'L') {
-          if (screen == Screen::Player) screen = Screen::Lyrics;
-          else if (screen == Screen::Lyrics) screen = Screen::Player;
           render();
         }
       }
-    }
-    if (state.backspace && screen == Screen::Search) {
-      if (navidromeQuery.length()) navidromeQuery.remove(navidromeQuery.length() - 1);
-      render();
-    }
-    if (state.enter && screen == Screen::Search) {
-      navidromeStatus = "Searching...";
-      render();
-      std::vector<NavidromeSong> found;
-      String error;
-      if (navidromeSearchSongs(navidromeQuery, found, error)) {
-        remoteSongs = found;
-        remoteMode = true;
-        browserMode = BrowserMode::Tracks;
-        selected = 0;
-        screen = Screen::Browser;
-        navidromeStatus = found.empty() ? "No matching songs" : "Songs loaded";
-      } else {
-        navidromeStatus = error;
-      }
-      render();
-    }
-    if (state.enter && screen == Screen::Browser) {
-      openSelected();
-      render();
-    }
-    if (state.space && screen == Screen::Player) {
-      audioTogglePause();
-      render();
-    }
-    for (char c : state.word) {
-      if (screen == Screen::Player && (c == 'n' || c == 'N') && remoteMode && !remoteSongs.empty()) {
-        selected = (selected + 1) % remoteSongs.size();
-        const NavidromeSong& song = remoteSongs[selected];
-        currentTrack = song.artist + " - " + song.title;
-        audioPlayUrl(navidromeStreamUrl(song.id));
-        render();
-      } else if (screen == Screen::Player && (c == 'n' || c == 'N') && !tracks.empty()) {
-        currentTrackIndex = (currentTrackIndex + 1) % tracks.size();
-        currentTrackPath = tracks[currentTrackIndex];
-        currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf("/") + 1);
-        lyricsAvailable = loadLyrics(currentTrackPath);
-        audioPlayFile(currentTrackPath);
-        render();
-      } else if (screen == Screen::Player && (c == 'p' || c == 'P') && remoteMode && !remoteSongs.empty()) {
-        selected = selected == 0 ? remoteSongs.size() - 1 : selected - 1;
-        const NavidromeSong& song = remoteSongs[selected];
-        currentTrack = song.artist + " - " + song.title;
-        audioPlayUrl(navidromeStreamUrl(song.id));
-        render();
-      } else if (screen == Screen::Player && (c == 'p' || c == 'P') && !tracks.empty()) {
-        currentTrackIndex = currentTrackIndex == 0 ? tracks.size() - 1 : currentTrackIndex - 1;
-        currentTrackPath = tracks[currentTrackIndex];
-        currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf("/") + 1);
-        lyricsAvailable = loadLyrics(currentTrackPath);
-        audioPlayFile(currentTrackPath);
+
+      if (state.backspace && screen == Screen::Search) {
+        if (navidromeQuery.length()) navidromeQuery.remove(navidromeQuery.length() - 1);
         render();
       }
-    }
-    if (screen == Screen::Browser && state.word.size()) {
-      for (char c : state.word) {
+      if (state.enter && screen == Screen::Search) {
+        navidromeStatus = "Searching...";
+        render();
+        std::vector<NavidromeSong> found;
+        String error;
+        if (navidromeSearchSongs(navidromeQuery, found, error)) {
+          remoteSongs = found;
+          remoteMode = true;
+          browserMode = BrowserMode::Tracks;
+          selected = 0;
+          screen = Screen::Browser;
+          navidromeStatus = found.empty() ? "No matching songs" : "Songs loaded";
+        } else {
+          navidromeStatus = error;
+        }
+        render();
+      } else if (state.enter && screen == Screen::Browser) {
+        openSelected();
+        render();
+      }
+      if (state.space && screen == Screen::Player) {
+        audioTogglePause();
+        render();
+      }
+      if (screen == Screen::Browser) {
         size_t count = (browserMode == BrowserMode::Tracks && remoteMode) ? remoteSongs.size() :
                        (browserMode == BrowserMode::Playlists ? playlists.size() : tracks.size());
-        if ((c == 'w' || c == 'W') && selected > 0) --selected;
-        if ((c == 's' || c == 'S') && selected + 1 < count) ++selected;
+        for (char key : state.word) {
+          if ((key == 'w' || key == 'W') && selected > 0) --selected;
+          if ((key == 's' || key == 'S') && selected + 1 < count) ++selected;
+        }
+        render();
       }
-      render();
     }
-    lastKeySignature = keySignature;
   }
-  if (!M5Cardputer.Keyboard.isPressed()) lastKeySignature = "";
   if (screen == Screen::Lyrics && millis() - lastUiUpdate > 120) {
     lastUiUpdate = millis();
     int active = 0;
