@@ -7,8 +7,8 @@
 
 // NoviSpot Cardputer ADV.
 // Keys: L = lyrics, Fn+. = down, Fn+; = up, Enter = select, Esc = back.
-// This milestone implements the display, SD discovery, M3U playlist browsing
-// and LRC parsing. Actual MP3 decoding/streaming is a separate audio milestone.
+// Local playback uses ESP8266Audio through the M5Unified speaker adapter.
+// Network streaming and Navidrome integration are not implemented yet.
 
 namespace {
 constexpr int SD_SCK = 40;
