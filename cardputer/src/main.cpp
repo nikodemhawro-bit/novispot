@@ -16,7 +16,7 @@ constexpr int SD_MISO = 39;
 constexpr int SD_MOSI = 14;
 constexpr int SD_CS = 12;
 
-enum class Screen : uint8_t { Player, Browser, Lyrics };
+enum class Screen : uint8_t { Player, Browser, Lyrics, Search };
 enum class BrowserMode : uint8_t { Playlists, Tracks };
 
 struct LyricLine {
@@ -41,6 +41,7 @@ std::vector<String> tracks;
 std::vector<NavidromeSong> remoteSongs;
 bool remoteMode = false;
 String navidromeStatus = "Press R to connect";
+String navidromeQuery;
 std::vector<LyricLine> lyricLines;
 
 bool isAudioFile(const String& name) {
@@ -297,9 +298,27 @@ void drawLyrics() {
   d.print("L: BACK");
 }
 
+void drawSearch() {
+  auto& d = M5Cardputer.Display;
+  d.fillScreen(TFT_BLACK);
+  drawHeader("NAVIDROME");
+  d.setTextColor(TFT_GREEN, TFT_BLACK);
+  d.setCursor(9, 30);
+  d.print("SEARCH YOUR MUSIC");
+  d.setTextColor(TFT_WHITE, TFT_BLACK);
+  d.drawRoundRect(8, 48, 224, 25, 4, TFT_DARKGREEN);
+  d.setCursor(14, 57);
+  d.print(navidromeQuery.length() ? navidromeQuery : "Type artist or song...");
+  d.setTextColor(TFT_DARKGREY, TFT_BLACK);
+  d.setCursor(9, 91);
+  d.print("ENTER: SEARCH");
+  d.setCursor(9, 108);
+  d.print("ESC: BACK");
+}
 void render() {
   if (screen == Screen::Browser) drawBrowser();
   else if (screen == Screen::Lyrics) drawLyrics();
+  else if (screen == Screen::Search) drawSearch();
   else drawPlayer();
 }
 
@@ -444,15 +463,16 @@ void loop() {
           navidromeStatus = "Connecting Wi-Fi...";
           render();
           if (navidromeConnectWifi()) {
-            navidromeStatus = "Searching Navidrome...";
-            if (navidromeSearchSongs("a", remoteSongs, navidromeStatus)) {
-              remoteMode = true;
-              browserMode = BrowserMode::Tracks;
-              selected = 0;
-              screen = Screen::Browser;
-              navidromeStatus = "Navidrome connected";
-            }
+            navidromeQuery = "";
+            screen = Screen::Search;
           } else navidromeStatus = "Wi-Fi connection failed";
+          render();
+        } else if (screen == Screen::Search) {
+          if (c == 8 || c == 127) {
+            if (navidromeQuery.length()) navidromeQuery.remove(navidromeQuery.length() - 1);
+          } else if (c >= 32 && c <= 126 && navidromeQuery.length() < 48) {
+            navidromeQuery += c;
+          }
           render();
         }
 
