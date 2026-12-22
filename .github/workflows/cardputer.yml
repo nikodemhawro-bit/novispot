@@ -1,0 +1,29 @@
+name: Cardputer ADV firmware
+
+on:
+  push:
+    branches: [feature/cardputer-adv]
+    paths:
+      - "cardputer/**"
+      - ".github/workflows/cardputer.yml"
+  pull_request:
+    paths:
+      - "cardputer/**"
+      - ".github/workflows/cardputer.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PlatformIO
+        run: pipx install platformio
+      - name: Build firmware
+        working-directory: cardputer
+        run: pio run
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: novispot-cardputer-adv-firmware
+          path: cardputer/.pio/build/m5stack-cardputer/firmware.bin

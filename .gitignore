@@ -91,3 +91,6 @@ key.properties
 /finish_remove_mini_player.py
 /remove_mini_player.py
 /remove_visualizer.py
+
+# Cardputer private Wi-Fi/Navidrome credentials
+/cardputer/src/config.h
