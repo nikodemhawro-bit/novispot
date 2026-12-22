@@ -9,6 +9,22 @@
 #include "../config.example.h"
 #endif
 
+#ifndef NOVISPOT_WIFI_SSID
+#define NOVISPOT_WIFI_SSID "YOUR_WIFI_NAME"
+#endif
+#ifndef NOVISPOT_WIFI_PASSWORD
+#define NOVISPOT_WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+#endif
+#ifndef NOVISPOT_NAVIDROME_URL
+#define NOVISPOT_NAVIDROME_URL "http://192.168.1.100:4533"
+#endif
+#ifndef NOVISPOT_NAVIDROME_USER
+#define NOVISPOT_NAVIDROME_USER "YOUR_NAVIDROME_USERNAME"
+#endif
+#ifndef NOVISPOT_NAVIDROME_PASSWORD
+#define NOVISPOT_NAVIDROME_PASSWORD "YOUR_NAVIDROME_PASSWORD"
+#endif
+
 namespace {
 constexpr char API_VERSION[] = "1.16.1";
 constexpr char CLIENT_NAME[] = "NoviSpot-Cardputer";
