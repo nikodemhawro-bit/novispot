@@ -4,6 +4,7 @@
 
 void audioEngineBegin(fs::FS& filesystem);
 bool audioPlayFile(const String& path);
+bool audioPlayUrl(const String& url);
 void audioEngineLoop();
 void audioTogglePause();
 void audioStop();
