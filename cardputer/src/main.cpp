@@ -1,47 +1,141 @@
 #include <M5Cardputer.h>
+#include <SPI.h>
+#include <SD.h>
+#include <vector>
 
-// NoviSpot Cardputer ADV - first firmware milestone.
-// Controls:
-//   L             toggle lyrics view
-//   Arrow Down    open/close music browser
-//   Arrow Up      return to player
-//   Enter         select highlighted item (browser prototype)
-//   Esc           return to player
-//   Space         play/pause UI state (audio engine is a later milestone)
+// NoviSpot Cardputer ADV.
+// Keys: L = lyrics, Fn+. = down, Fn+; = up, Enter = select, Esc = back.
+// This milestone implements the display, SD discovery, M3U playlist browsing
+// and LRC parsing. Actual MP3 decoding/streaming is a separate audio milestone.
 
-enum class Screen : uint8_t { Player, Browser };
-enum class BrowserTab : uint8_t { Playlists, Songs, Albums, Artists };
+namespace {
+constexpr int SD_SCK = 40;
+constexpr int SD_MISO = 39;
+constexpr int SD_MOSI = 14;
+constexpr int SD_CS = 12;
 
-static Screen screen = Screen::Player;
-static BrowserTab browserTab = BrowserTab::Playlists;
-static bool lyricsVisible = false;
-static bool playing = false;
-static uint8_t selected = 0;
-static uint32_t lastProgressDraw = 0;
-static uint32_t fakeProgress = 0;
+enum class Screen : uint8_t { Player, Browser, Lyrics };
+enum class BrowserMode : uint8_t { Playlists, Tracks };
 
-static const char* playlistNames[] = {
-  "Liked Songs", "Chill", "Workout", "Favorites"
+struct LyricLine {
+  uint32_t timeMs;
+  String text;
 };
-static constexpr uint8_t playlistCount = sizeof(playlistNames) / sizeof(playlistNames[0]);
 
-static bool keyDown(const Keyboard_Class::KeysState& state) {
-  // USB HID usage ID 0x51 is Arrow Down.
-  for (auto key : state.hid_keys) if (key == 0x51) return true;
-  return false;
-}
-static bool keyUp(const Keyboard_Class::KeysState& state) {
-  // USB HID usage ID 0x52 is Arrow Up.
-  for (auto key : state.hid_keys) if (key == 0x52) return true;
-  return false;
-}
-static bool keyEsc(const Keyboard_Class::KeysState& state) {
-  // USB HID usage ID 0x29 is Escape.
-  for (auto key : state.hid_keys) if (key == 0x29) return true;
-  return false;
+Screen screen = Screen::Player;
+BrowserMode browserMode = BrowserMode::Playlists;
+bool sdReady = false;
+bool lyricsAvailable = false;
+uint8_t selected = 0;
+String currentTrack;
+String currentTrackPath;
+String currentPlaylist;
+std::vector<String> playlists;
+std::vector<String> tracks;
+std::vector<LyricLine> lyricLines;
+
+bool isAudioFile(const String& name) {
+  String lower = name;
+  lower.toLowerCase();
+  return lower.endsWith(".mp3") || lower.endsWith(".wav") ||
+         lower.endsWith(".flac") || lower.endsWith(".ogg");
 }
 
-static void header(const char* rightLabel) {
+String basePath(const String& path) {
+  int dot = path.lastIndexOf('.');
+  return dot >= 0 ? path.substring(0, dot) : path;
+}
+
+void scanPlaylists() {
+  playlists.clear();
+  if (!sdReady) return;
+  File dir = SD.open("/Playlists");
+  if (!dir || !dir.isDirectory()) {
+    if (dir) dir.close();
+    return;
+  }
+  File entry = dir.openNextFile();
+  while (entry) {
+    String name = String(entry.name());
+    String lower = name;
+    lower.toLowerCase();
+    if (!entry.isDirectory() && lower.endsWith(".m3u")) {
+      playlists.push_back(name);
+    }
+    entry.close();
+    entry = dir.openNextFile();
+  }
+  dir.close();
+}
+
+void scanTracks() {
+  tracks.clear();
+  if (!sdReady) return;
+  File dir = SD.open("/Music");
+  if (!dir || !dir.isDirectory()) {
+    if (dir) dir.close();
+    dir = SD.open("/");
+  }
+  if (!dir) return;
+  File entry = dir.openNextFile();
+  while (entry) {
+    String name = String(entry.name());
+    if (!entry.isDirectory() && isAudioFile(name)) tracks.push_back(name);
+    entry.close();
+    entry = dir.openNextFile();
+  }
+  dir.close();
+}
+
+void loadPlaylist(const String& playlistPath) {
+  tracks.clear();
+  File file = SD.open(playlistPath);
+  if (!file) return;
+  while (file.available()) {
+    String line = file.readStringUntil('\n');
+    line.trim();
+    if (line.length() == 0 || line.startsWith("#")) continue;
+    if (line.startsWith("/")) {
+      tracks.push_back(line);
+    } else {
+      String path = "/Music/" + line;
+      if (SD.exists(path)) tracks.push_back(path);
+      else if (SD.exists("/" + line)) tracks.push_back("/" + line);
+    }
+  }
+  file.close();
+}
+
+bool loadLyrics(const String& audioPath) {
+  lyricLines.clear();
+  String lrcPath = basePath(audioPath) + ".lrc";
+  File file = SD.open(lrcPath);
+  if (!file) return false;
+
+  while (file.available()) {
+    String line = file.readStringUntil('\n');
+    line.trim();
+    if (line.length() < 2 || line[0] != '[') continue;
+    int close = line.indexOf(']');
+    if (close < 0) continue;
+    String stamp = line.substring(1, close);
+    int colon = stamp.indexOf(':');
+    int dot = stamp.indexOf('.');
+    if (colon < 0) continue;
+    int minutes = stamp.substring(0, colon).toInt();
+    int seconds = (dot >= 0 ? stamp.substring(colon + 1, dot)
+                            : stamp.substring(colon + 1)).toInt();
+    int centiseconds = dot >= 0 ? stamp.substring(dot + 1).toInt() : 0;
+    uint32_t timeMs = (minutes * 60UL + seconds) * 1000UL + centiseconds * 10UL;
+    String text = line.substring(close + 1);
+    LyricLine item{timeMs, text};
+    lyricLines.push_back(item);
+  }
+  file.close();
+  return !lyricLines.empty();
+}
+
+void drawHeader(const char* label) {
   auto& d = M5Cardputer.Display;
   d.setTextSize(1);
   d.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -49,104 +143,145 @@ static void header(const char* rightLabel) {
   d.print("NOVISPOT");
   d.setTextColor(TFT_DARKGREY, TFT_BLACK);
   d.setCursor(178, 5);
-  d.print(rightLabel);
+  d.print(label);
   d.drawFastHLine(7, 18, 226, TFT_DARKGREY);
 }
 
-static void drawPlayer() {
+void drawPlayer() {
   auto& d = M5Cardputer.Display;
   d.fillScreen(TFT_BLACK);
-  header("PLAYER");
-
+  drawHeader("PLAYER");
   d.setTextColor(TFT_WHITE, TFT_BLACK);
   d.setTextSize(2);
-  d.setCursor(12, 31);
-  d.print("No track yet");
-
+  d.setCursor(10, 34);
+  d.print(currentTrack.length() ? currentTrack : "NoviSpot");
   d.setTextSize(1);
   d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  d.setCursor(12, 56);
-  d.print("Connect Navidrome or add SD music");
-
-  // Compact playback timeline. Real duration/position will be supplied by
-  // the audio engine once streaming/local decoding is integrated.
-  d.drawFastHLine(12, 82, 216, TFT_DARKGREY);
-  d.drawFastHLine(12, 82, fakeProgress % 217, TFT_GREEN);
-  d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  d.setCursor(12, 89);
-  d.print("00:00");
-  d.setCursor(195, 89);
-  d.print("--:--");
-
-  d.setTextColor(playing ? TFT_GREEN : TFT_WHITE, TFT_BLACK);
-  d.setTextSize(2);
-  d.setCursor(104, 105);
-  d.print(playing ? "||" : ">");
-  d.setTextSize(1);
+  d.setCursor(10, 59);
+  d.print(sdReady ? "SD READY" : "INSERT microSD");
+  d.setCursor(10, 75);
+  d.print("Audio engine: next milestone");
+  d.drawFastHLine(10, 96, 220, TFT_DARKGREY);
+  d.setTextColor(lyricsAvailable ? TFT_GREEN : TFT_DARKGREY, TFT_BLACK);
+  d.setCursor(8, 108);
+  d.print("L: LYRICS");
   d.setTextColor(TFT_GREEN, TFT_BLACK);
-  d.setCursor(8, 124);
-  d.print(lyricsVisible ? "L: LYRICS ON" : "L: LYRICS");
-  d.setCursor(155, 124);
+  d.setCursor(119, 108);
   d.print("DOWN: MUSIC");
-}
-
-static void drawLyrics() {
-  auto& d = M5Cardputer.Display;
-  d.fillScreen(TFT_BLACK);
-  header("LYRICS");
-  d.setTextColor(TFT_GREEN, TFT_BLACK);
-  d.setTextSize(1);
-  d.setCursor(9, 29);
-  d.print("LYRICS VIEW ENABLED");
-  d.setTextColor(TFT_WHITE, TFT_BLACK);
-  d.setCursor(9, 52);
-  d.print("Waiting for a track...");
   d.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  d.setCursor(9, 111);
-  d.print("Press L to close");
+  d.setCursor(8, 124);
+  d.print(currentPlaylist.length() ? currentPlaylist : "No playlist selected");
 }
 
-static void drawBrowser() {
+void drawBrowser() {
   auto& d = M5Cardputer.Display;
   d.fillScreen(TFT_BLACK);
-  header("MUSIC");
+  drawHeader("MUSIC");
   d.setTextColor(TFT_GREEN, TFT_BLACK);
   d.setCursor(9, 25);
-  d.print("PLAYLISTS");
-  d.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  d.setCursor(91, 25);
-  d.print("SONGS");
-  d.setCursor(143, 25);
-  d.print("ALBUMS");
+  d.print(browserMode == BrowserMode::Playlists ? "PLAYLISTS" : "TRACKS");
   d.drawFastHLine(8, 38, 224, TFT_DARKGREY);
 
-  for (uint8_t i = 0; i < playlistCount; ++i) {
-    const int y = 47 + i * 17;
-    if (i == selected) {
-      d.fillRoundRect(7, y - 2, 226, 15, 3, TFT_DARKGREEN);
-      d.setTextColor(TFT_WHITE, TFT_DARKGREEN);
-    } else {
-      d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  const auto& items = browserMode == BrowserMode::Playlists ? playlists : tracks;
+  if (!sdReady) {
+    d.setTextColor(TFT_YELLOW, TFT_BLACK);
+    d.setCursor(10, 54);
+    d.print("Insert microSD card");
+  } else if (items.empty()) {
+    d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    d.setCursor(10, 54);
+    d.print(browserMode == BrowserMode::Playlists
+                ? "No /Playlists/*.m3u found"
+                : "No audio files found");
+  } else {
+    for (uint8_t i = 0; i < items.size() && i < 4; ++i) {
+      int y = 47 + i * 17;
+      if (i == selected) {
+        d.fillRoundRect(7, y - 2, 226, 15, 3, TFT_DARKGREEN);
+        d.setTextColor(TFT_WHITE, TFT_DARKGREEN);
+      } else {
+        d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+      }
+      String label = items[i];
+      int slash = label.lastIndexOf('/');
+      if (slash >= 0) label = label.substring(slash + 1);
+      if (label.length() > 31) label = label.substring(0, 28) + "...";
+      d.setCursor(13, y);
+      d.print(label);
     }
-    d.setCursor(14, y);
-    d.print(playlistNames[i]);
   }
   d.setTextColor(TFT_DARKGREY, TFT_BLACK);
   d.setCursor(8, 119);
-  d.print("UP: PLAYER  ENTER: SELECT");
+  d.print("W/S: MOVE  ENTER: OPEN");
 }
 
-static void render() {
+void drawLyrics() {
+  auto& d = M5Cardputer.Display;
+  d.fillScreen(TFT_BLACK);
+  drawHeader("LYRICS");
+  if (!lyricsAvailable || lyricLines.empty()) {
+    d.setTextColor(TFT_YELLOW, TFT_BLACK);
+    d.setCursor(9, 48);
+    d.print("No .LRC file found");
+    d.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    d.setCursor(9, 65);
+    d.print("Place matching file on SD");
+    return;
+  }
+  d.setTextColor(TFT_GREEN, TFT_BLACK);
+  d.setCursor(9, 29);
+  d.print("LRC LOADED");
+  d.setTextColor(TFT_WHITE, TFT_BLACK);
+  for (uint8_t i = 0; i < lyricLines.size() && i < 4; ++i) {
+    d.setCursor(9, 48 + i * 16);
+    String text = lyricLines[i].text;
+    if (text.length() > 35) text = text.substring(0, 32) + "...";
+    d.print(text);
+  }
+  d.setTextColor(TFT_DARKGREY, TFT_BLACK);
+  d.setCursor(9, 119);
+  d.print("Sync activates with audio engine");
+}
+
+void render() {
   if (screen == Screen::Browser) drawBrowser();
-  else if (lyricsVisible) drawLyrics();
+  else if (screen == Screen::Lyrics) drawLyrics();
   else drawPlayer();
 }
 
+void openSelected() {
+  if (browserMode == BrowserMode::Playlists) {
+    if (selected >= playlists.size()) return;
+    currentPlaylist = playlists[selected];
+    String path = currentPlaylist.startsWith("/")
+                      ? currentPlaylist
+                      : "/Playlists/" + currentPlaylist;
+    loadPlaylist(path);
+    browserMode = BrowserMode::Tracks;
+    selected = 0;
+  } else {
+    if (selected >= tracks.size()) return;
+    currentTrackPath = tracks[selected];
+    currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf('/') + 1);
+    lyricsAvailable = loadLyrics(currentTrackPath);
+    screen = Screen::Player;
+  }
+}
+
+}  // namespace
+
 void setup() {
-  auto cfg = M5Cardputer.config();
-  M5Cardputer.begin(cfg, true);
+  auto cfg = M5.config();
+  M5Cardputer.begin(cfg);
   M5Cardputer.Display.setRotation(1);
   M5Cardputer.Display.setBrightness(100);
+
+  SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
+  sdReady = SD.begin(SD_CS, SPI, 25000000);
+  if (sdReady) {
+    scanPlaylists();
+    scanTracks();
+  }
   render();
 }
 
@@ -154,58 +289,47 @@ void loop() {
   M5Cardputer.update();
 
   if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
-    const auto state = M5Cardputer.Keyboard.keysState();
+    auto state = M5Cardputer.Keyboard.keysState();
 
-    if (keyDown(state)) {
-      screen = (screen == Screen::Browser) ? Screen::Player : Screen::Browser;
-      lyricsVisible = false;
+    if (state.down) {
+      screen = Screen::Browser;
+      browserMode = BrowserMode::Playlists;
+      selected = 0;
       render();
-      delay(130);
+      delay(120);
       return;
     }
-    if (keyUp(state) || keyEsc(state)) {
-      screen = Screen::Player;
+    if (state.up || state.esc) {
+      if (screen == Screen::Browser && browserMode == BrowserMode::Tracks) {
+        browserMode = BrowserMode::Playlists;
+        selected = 0;
+      } else {
+        screen = Screen::Player;
+      }
       render();
-      delay(130);
+      delay(120);
       return;
     }
-
-    for (char c : state.word) {
-      if (c == 'l' || c == 'L') {
-        if (screen == Screen::Player) lyricsVisible = !lyricsVisible;
-        render();
-      } else if (c == ' ') {
-        if (screen == Screen::Player && !lyricsVisible) {
-          playing = !playing;
-          render();
-        }
-      } else if (c == 'w' || c == 'W') {
-        if (screen == Screen::Browser && selected > 0) {
-          --selected;
-          render();
-        }
-      } else if (c == 's' || c == 'S') {
-        if (screen == Screen::Browser && selected + 1 < playlistCount) {
-          ++selected;
-          render();
-        }
-      } else if (c == '\r' || c == '\n') {
-        if (screen == Screen::Browser) {
-          // Playlist selection is intentionally UI-only until the Navidrome
-          // and SD library adapters are added in the next milestone.
-          screen = Screen::Player;
+    if (state.word.size()) {
+      for (char c : state.word) {
+        if ((c == 'l' || c == 'L') && screen == Screen::Player) {
+          screen = Screen::Lyrics;
           render();
         }
       }
     }
-  }
-
-  // Subtle placeholder animation confirms the display loop is alive.
-  // This is not a real playback position.
-  if (screen == Screen::Player && playing && millis() - lastProgressDraw > 1000) {
-    lastProgressDraw = millis();
-    fakeProgress = (fakeProgress + 2) % 217;
-    render();
+    if (state.enter && screen == Screen::Browser) {
+      openSelected();
+      render();
+    }
+    if (screen == Screen::Browser && (state.word.size())) {
+      for (char c : state.word) {
+        const auto& items = browserMode == BrowserMode::Playlists ? playlists : tracks;
+        if ((c == 'w' || c == 'W') && selected > 0) --selected;
+        if ((c == 's' || c == 'S') && selected + 1 < items.size()) ++selected;
+      }
+      render();
+    }
   }
   delay(8);
 }
