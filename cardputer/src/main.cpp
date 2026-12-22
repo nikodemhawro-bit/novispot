@@ -51,6 +51,7 @@ String basePath(const String& path) {
 
 void scanPlaylists() {
   playlists.clear();
+  playlists.push_back("All Songs");
   if (!sdReady) return;
   File dir = SD.open("/Playlists");
   if (!dir || !dir.isDirectory()) {
@@ -131,8 +132,15 @@ bool loadLyrics(const String& audioPath) {
     int minutes = stamp.substring(0, colon).toInt();
     int seconds = (dot >= 0 ? stamp.substring(colon + 1, dot)
                             : stamp.substring(colon + 1)).toInt();
-    int centiseconds = dot >= 0 ? stamp.substring(dot + 1).toInt() : 0;
-    uint32_t timeMs = (minutes * 60UL + seconds) * 1000UL + centiseconds * 10UL;
+    uint32_t fractionMs = 0;
+    if (dot >= 0) {
+      String fraction = stamp.substring(dot + 1);
+      fractionMs = fraction.toInt();
+      if (fraction.length() == 1) fractionMs *= 100;
+      else if (fraction.length() == 2) fractionMs *= 10;
+      else if (fraction.length() > 3) fractionMs /= (uint32_t)pow(10, fraction.length() - 3);
+    }
+    uint32_t timeMs = (minutes * 60UL + seconds) * 1000UL + fractionMs;
     String text = line.substring(close + 1);
     LyricLine item{timeMs, text};
     lyricLines.push_back(item);
@@ -272,10 +280,14 @@ void openSelected() {
   if (browserMode == BrowserMode::Playlists) {
     if (selected >= playlists.size()) return;
     currentPlaylist = playlists[selected];
-    String path = currentPlaylist.startsWith("/")
-                      ? currentPlaylist
-                      : "/Playlists/" + currentPlaylist;
-    loadPlaylist(path);
+    if (currentPlaylist == "All Songs") {
+      scanTracks();
+    } else {
+      String path = currentPlaylist.startsWith("/")
+                        ? currentPlaylist
+                        : "/Playlists/" + currentPlaylist;
+      loadPlaylist(path);
+    }
     browserMode = BrowserMode::Tracks;
     selected = 0;
   } else {
