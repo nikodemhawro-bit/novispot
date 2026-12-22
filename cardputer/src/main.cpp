@@ -413,8 +413,17 @@ void loop() {
     render();
   }
 
-  if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
-    auto state = M5Cardputer.Keyboard.keysState();
+  // The upstream Cardputer library's isChange() compares only the number
+  // of held keys. Two different keys pressed with the same count can be missed.
+  // Compare the actual HID key set so every physical key transition is handled.
+  static String lastKeySignature;
+  auto state = M5Cardputer.Keyboard.keysState();
+  String keySignature;
+  for (uint8_t key : state.hid_keys) {
+    keySignature += String(key, HEX);
+    keySignature += ',';
+  }
+  if (keySignature.length() && keySignature != lastKeySignature) {
 
     if (state.down) {
       if (screen == Screen::Browser) {
@@ -488,9 +497,7 @@ void loop() {
           } else navidromeStatus = "Wi-Fi connection failed";
           render();
         } else if (screen == Screen::Search) {
-          if (c == 8 || c == 127) {
-            if (navidromeQuery.length()) navidromeQuery.remove(navidromeQuery.length() - 1);
-          } else if (c >= 32 && c <= 126 && navidromeQuery.length() < 48) {
+          if (c >= 32 && c <= 126 && navidromeQuery.length() < 48) {
             navidromeQuery += c;
           }
           render();
@@ -508,6 +515,10 @@ void loop() {
           render();
         }
       }
+    }
+    if (state.backspace && screen == Screen::Search) {
+      if (navidromeQuery.length()) navidromeQuery.remove(navidromeQuery.length() - 1);
+      render();
     }
     if (state.enter && screen == Screen::Search) {
       navidromeStatus = "Searching...";
@@ -572,7 +583,9 @@ void loop() {
       }
       render();
     }
+    lastKeySignature = keySignature;
   }
+  if (!M5Cardputer.Keyboard.isPressed()) lastKeySignature = "";
   if (screen == Screen::Lyrics && millis() - lastUiUpdate > 120) {
     lastUiUpdate = millis();
     int active = 0;
