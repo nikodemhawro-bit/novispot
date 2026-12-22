@@ -8,8 +8,7 @@
 
 // NoviSpot Cardputer ADV.
 // Keys: L = lyrics, Fn+. = down, Fn+; = up, Enter = select, Esc = back.
-// Local playback uses ESP8266Audio through the M5Unified speaker adapter.
-// Network streaming and Navidrome integration are not implemented yet.
+// Local playback uses ESP8266Audio; Navidrome streams use the same decoder.
 
 namespace {
 constexpr int SD_SCK = 40;
@@ -213,11 +212,7 @@ void drawBrowser() {
   d.drawFastHLine(8, 38, 224, TFT_DARKGREY);
 
   const auto& items = browserMode == BrowserMode::Playlists ? playlists : tracks;
-  if (!sdReady) {
-    d.setTextColor(TFT_YELLOW, TFT_BLACK);
-    d.setCursor(10, 54);
-    d.print("Insert microSD card");
-  } else if (browserMode == BrowserMode::Tracks && remoteMode) {
+  if (browserMode == BrowserMode::Tracks && remoteMode) {
     if (remoteSongs.empty()) {
       d.setTextColor(TFT_YELLOW, TFT_BLACK);
       d.setCursor(10, 54);
@@ -236,6 +231,10 @@ void drawBrowser() {
         d.print(label);
       }
     }
+  } else if (!sdReady) {
+    d.setTextColor(TFT_YELLOW, TFT_BLACK);
+    d.setCursor(10, 54);
+    d.print("Insert microSD card");
   } else if (items.empty()) {
     d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     d.setCursor(10, 54);
@@ -389,12 +388,30 @@ void loop() {
       delay(120);
       return;
     }
+    if (state.left && screen == Screen::Player && remoteMode && !remoteSongs.empty()) {
+      selected = selected == 0 ? remoteSongs.size() - 1 : selected - 1;
+      const NavidromeSong& song = remoteSongs[selected];
+      currentTrack = song.artist + " - " + song.title;
+      audioPlayUrl(navidromeStreamUrl(song.id));
+      render();
+      delay(100);
+      return;
+    }
     if (state.left && screen == Screen::Player && !tracks.empty()) {
       currentTrackIndex = currentTrackIndex == 0 ? tracks.size() - 1 : currentTrackIndex - 1;
       currentTrackPath = tracks[currentTrackIndex];
       currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf('/') + 1);
       lyricsAvailable = loadLyrics(currentTrackPath);
       audioPlayFile(currentTrackPath);
+      render();
+      delay(100);
+      return;
+    }
+    if (state.right && screen == Screen::Player && remoteMode && !remoteSongs.empty()) {
+      selected = (selected + 1) % remoteSongs.size();
+      const NavidromeSong& song = remoteSongs[selected];
+      currentTrack = song.artist + " - " + song.title;
+      audioPlayUrl(navidromeStreamUrl(song.id));
       render();
       delay(100);
       return;
@@ -460,12 +477,24 @@ void loop() {
       render();
     }
     for (char c : state.word) {
-      if (screen == Screen::Player && (c == 'n' || c == 'N') && !tracks.empty()) {
+      if (screen == Screen::Player && (c == 'n' || c == 'N') && remoteMode && !remoteSongs.empty()) {
+        selected = (selected + 1) % remoteSongs.size();
+        const NavidromeSong& song = remoteSongs[selected];
+        currentTrack = song.artist + " - " + song.title;
+        audioPlayUrl(navidromeStreamUrl(song.id));
+        render();
+      } else if (screen == Screen::Player && (c == 'n' || c == 'N') && !tracks.empty()) {
         currentTrackIndex = (currentTrackIndex + 1) % tracks.size();
         currentTrackPath = tracks[currentTrackIndex];
         currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf("/") + 1);
         lyricsAvailable = loadLyrics(currentTrackPath);
         audioPlayFile(currentTrackPath);
+        render();
+      } else if (screen == Screen::Player && (c == 'p' || c == 'P') && remoteMode && !remoteSongs.empty()) {
+        selected = selected == 0 ? remoteSongs.size() - 1 : selected - 1;
+        const NavidromeSong& song = remoteSongs[selected];
+        currentTrack = song.artist + " - " + song.title;
+        audioPlayUrl(navidromeStreamUrl(song.id));
         render();
       } else if (screen == Screen::Player && (c == 'p' || c == 'P') && !tracks.empty()) {
         currentTrackIndex = currentTrackIndex == 0 ? tracks.size() - 1 : currentTrackIndex - 1;
@@ -476,11 +505,12 @@ void loop() {
         render();
       }
     }
-    if (screen == Screen::Browser && (state.word.size()) && !remoteMode) {
+    if (screen == Screen::Browser && state.word.size()) {
       for (char c : state.word) {
-        const auto& items = browserMode == BrowserMode::Playlists ? playlists : tracks;
+        size_t count = (browserMode == BrowserMode::Tracks && remoteMode) ? remoteSongs.size() :
+                       (browserMode == BrowserMode::Playlists ? playlists.size() : tracks.size());
         if ((c == 'w' || c == 'W') && selected > 0) --selected;
-        if ((c == 's' || c == 'S') && selected + 1 < items.size()) ++selected;
+        if ((c == 's' || c == 'S') && selected + 1 < count) ++selected;
       }
       render();
     }
