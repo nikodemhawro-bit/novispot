@@ -358,13 +358,14 @@ void setup() {
 void loop() {
   M5Cardputer.update();
   audioEngineLoop();
-  if (audioTakeFinished() && remoteMode && !remoteSongs.empty()) {
+  bool playbackFinished = audioTakeFinished();
+  if (playbackFinished && remoteMode && !remoteSongs.empty()) {
     selected = (selected + 1) % remoteSongs.size();
     const NavidromeSong& song = remoteSongs[selected];
     currentTrack = song.artist + " - " + song.title;
     audioPlayUrl(navidromeStreamUrl(song.id));
     render();
-  } else if (audioTakeFinished() && !tracks.empty()) {
+  } else if (playbackFinished && !tracks.empty()) {
     currentTrackIndex = (currentTrackIndex + 1) % tracks.size();
     currentTrackPath = tracks[currentTrackIndex];
     currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf("/") + 1);
