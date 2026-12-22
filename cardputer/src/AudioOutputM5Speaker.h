@@ -10,7 +10,9 @@
 class AudioOutputM5Speaker : public AudioOutput {
  public:
   explicit AudioOutputM5Speaker(m5::Speaker_Class* speaker, uint8_t channel = 0)
-      : speaker_(speaker), channel_(channel) {}
+      : speaker_(speaker), channel_(channel) {
+    for (size_t i = 0; i < bufferCount; ++i) busy_[i].store(false);
+  }
 
   void setup() {
     speaker_->setBufferReleaseCallback(this, bufferReleased);
@@ -57,7 +59,7 @@ class AudioOutputM5Speaker : public AudioOutput {
   m5::Speaker_Class* speaker_;
   uint8_t channel_;
   int16_t buffers_[bufferCount][bufferSize]{};
-  std::atomic<bool> busy_[bufferCount] = {false, false, false};
+  std::atomic<bool> busy_[bufferCount];
   size_t bufferIndex_ = 0;
   size_t index_ = 0;
   uint32_t frames_ = 0;
