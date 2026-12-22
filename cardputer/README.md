@@ -3,46 +3,36 @@
 Separate ESP32-S3 firmware target for the NoviSpot music-player ecosystem.
 This is not a Flutter app port.
 
-## Implemented in this milestone
+## Implemented
 
 - Cardputer ADV display and keyboard UI.
-- `L` opens the Lyrics view.
-- `Fn + .` produces the down-arrow key and opens the music browser.
-- `Fn + ;` produces the up-arrow key and returns/back-navigates.
-- `W` / `S` move through the current list.
-- `Enter` opens a playlist or selects a track.
-- microSD initialization using the Cardputer ADV pinout.
-- Playlist discovery from `/Playlists/*.m3u`.
-- Track discovery from `/Music` (top-level files).
-- Sidecar LRC parsing: for example `/Music/song.mp3` and `/Music/song.lrc`.
+- `L` toggles the Lyrics screen.
+- `Fn + .` opens/closes the music panel (down arrow).
+- `Fn + ;` returns/back-navigates (up arrow).
+- `W` / `S` move through lists; `Enter` selects.
+- microSD initialization using the Cardputer pinout.
+- M3U playlist discovery/loading and local MP3/WAV browsing.
+- Sidecar LRC parsing and line highlighting against the decoded audio clock.
+- MP3/WAV decoding through ESP8266Audio 1.9.7 and the M5Unified speaker output adapter.
+- Basic play/pause, next/previous, volume, and playback progress.
 
-## Important current limitations
+## Bluetooth audio
 
-This is a working UI/storage milestone, **not yet a finished music player**.
-The firmware currently does not decode or play MP3/FLAC/WAV, does not stream
-from Navidrome, and does not time-sync LRC lines to audio. The Lyrics view
-confirms whether a matching LRC file was parsed; line timing is retained for
-the upcoming audio-engine integration.
+Cardputer ADV uses ESP32-S3. It supports Bluetooth LE but not Bluetooth Classic
+BR/EDR or LE Audio, so it cannot directly send audio to ordinary Bluetooth
+headphones/speakers using A2DP. This is a hardware limitation.
 
-## Bluetooth audio compatibility
-
-Cardputer ADV uses ESP32-S3. The chip supports Bluetooth LE but not Bluetooth
-Classic BR/EDR or LE Audio, so it cannot directly act as an A2DP audio source
-for ordinary Bluetooth headphones/speakers. This is a silicon limitation,
-not a missing Arduino library.
-
-Supported output paths:
+Audio output options:
 - Built-in speaker.
 - Wired headphones/speakers through the ADV 3.5 mm AUX output.
-- A separate Bluetooth audio transmitter connected to the 3.5 mm AUX jack.
-  The transmitter, rather than the ESP32-S3, pairs with the headphones.
+- An external Bluetooth audio transmitter plugged into the 3.5 mm AUX jack.
+  That transmitter pairs with the headphones/speaker; Cardputer sends audio
+  to it over the analog jack.
 
-Bluetooth LE can still be used for low-bandwidth device/control features where
-supported, but it is not a route for sending music to standard A2DP headphones.
+BLE remains available for low-bandwidth controls/devices, not music streaming
+to standard A2DP headphones.
 
 ## Build
-
-The PlatformIO target follows the M5Stack Cardputer documentation:
 
 ```sh
 cd cardputer
@@ -60,19 +50,28 @@ connect USB, then release G0.
 /
 ├── Music/
 │   ├── song-one.mp3
-│   └── song-one.lrc
+│   ├── song-one.lrc
+│   └── song-two.wav
 └── Playlists/
     └── Chill.m3u
 ```
 
-M3U files should contain one audio path or filename per line. Absolute paths
-are accepted; relative names are resolved under `/Music` and then `/`.
+M3U files contain one audio path or filename per line. Absolute paths are
+accepted; relative names are resolved under `/Music` and then `/`.
+LRC files use the same basename as their audio file.
 
-## Planned next milestones
+## Known limitations / next milestones
 
-1. Buffered MP3 decoding and audio output through M5Unified Speaker.
-2. Real playback timeline, pause/resume, next/previous, volume and seek.
-3. LRC line synchronization against the real playback clock.
-4. Navidrome Subsonic API: authentication, playlist/song browsing and streaming.
-5. Download/sync selected tracks to microSD.
-6. Optional BLE control integration and documentation for a 3.5 mm Bluetooth TX accessory.
+- Current browser scans the top level of `/Music` and root only.
+- Navidrome Subsonic API, network streaming, cover art and library sync are not
+  yet implemented.
+- Seeking, shuffle/repeat, metadata-rich artist/album browsing and settings UI
+  are still pending.
+- Direct Bluetooth A2DP pairing is not possible with the ESP32-S3; use the
+  3.5 mm AUX Bluetooth transmitter route for wireless headphones.
+
+## Dependencies
+
+- M5Cardputer (M5Stack)
+- ESP8266Audio 1.9.7 (pinned because 2.x uses an incompatible I2S API with
+  the documented Arduino-ESP32 toolchain)
