@@ -425,7 +425,7 @@ void loop() {
   }
   if (keySignature.length() && keySignature != lastKeySignature) {
 
-    if (state.down) {
+    if (state.down || (state.word.indexOf('m') >= 0) || (state.word.indexOf('M') >= 0)) {
       if (screen == Screen::Browser) {
         screen = Screen::Player;
       } else {
@@ -435,6 +435,7 @@ void loop() {
       }
       render();
       delay(120);
+      lastKeySignature = keySignature;
       return;
     }
     if (state.left && screen == Screen::Player && remoteMode && !remoteSongs.empty()) {
