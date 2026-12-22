@@ -2,6 +2,7 @@
 #include <SPI.h>
 #include <SD.h>
 #include <vector>
+#include "audio_engine.h"
 
 // NoviSpot Cardputer ADV.
 // Keys: L = lyrics, Fn+. = down, Fn+; = up, Enter = select, Esc = back.
@@ -27,6 +28,9 @@ BrowserMode browserMode = BrowserMode::Playlists;
 bool sdReady = false;
 bool lyricsAvailable = false;
 uint8_t selected = 0;
+size_t currentTrackIndex = 0;
+int lastLyricsLine = -2;
+uint32_t lastUiUpdate = 0;
 String currentTrack;
 String currentTrackPath;
 String currentPlaylist;
@@ -37,8 +41,7 @@ std::vector<LyricLine> lyricLines;
 bool isAudioFile(const String& name) {
   String lower = name;
   lower.toLowerCase();
-  return lower.endsWith(".mp3") || lower.endsWith(".wav") ||
-         lower.endsWith(".flac") || lower.endsWith(".ogg");
+  return lower.endsWith(".mp3") || lower.endsWith(".wav");
 }
 
 String basePath(const String& path) {
@@ -72,7 +75,8 @@ void scanTracks() {
   tracks.clear();
   if (!sdReady) return;
   File dir = SD.open("/Music");
-  if (!dir || !dir.isDirectory()) {
+  bool musicFolder = dir && dir.isDirectory();
+  if (!musicFolder) {
     if (dir) dir.close();
     dir = SD.open("/");
   }
@@ -80,7 +84,9 @@ void scanTracks() {
   File entry = dir.openNextFile();
   while (entry) {
     String name = String(entry.name());
-    if (!entry.isDirectory() && isAudioFile(name)) tracks.push_back(name);
+    if (!entry.isDirectory() && isAudioFile(name)) {
+      tracks.push_back(name.startsWith("/") ? name : (musicFolder ? "/Music/" + name : "/" + name));
+    }
     entry.close();
     entry = dir.openNextFile();
   }
@@ -160,8 +166,16 @@ void drawPlayer() {
   d.setCursor(10, 59);
   d.print(sdReady ? "SD READY" : "INSERT microSD");
   d.setCursor(10, 75);
-  d.print("Audio engine: next milestone");
+  d.print(audioIsPaused() ? "PAUSED" : (audioIsPlaying() ? "PLAYING" : "READY"));
   d.drawFastHLine(10, 96, 220, TFT_DARKGREY);
+  int progressWidth = (int)audioProgressPercent() * 220 / 100;
+  if (progressWidth > 0) d.drawFastHLine(10, 96, progressWidth, TFT_GREEN);
+  uint32_t elapsed = audioElapsedMs();
+  char timeText[12];
+  snprintf(timeText, sizeof(timeText), "%02lu:%02lu", (unsigned long)(elapsed / 60000), (unsigned long)((elapsed / 1000) % 60));
+  d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  d.setCursor(10, 102);
+  d.print(timeText);
   d.setTextColor(lyricsAvailable ? TFT_GREEN : TFT_DARKGREY, TFT_BLACK);
   d.setCursor(8, 108);
   d.print("L: LYRICS");
@@ -228,19 +242,24 @@ void drawLyrics() {
     d.print("Place matching file on SD");
     return;
   }
-  d.setTextColor(TFT_GREEN, TFT_BLACK);
-  d.setCursor(9, 29);
-  d.print("LRC LOADED");
-  d.setTextColor(TFT_WHITE, TFT_BLACK);
-  for (uint8_t i = 0; i < lyricLines.size() && i < 4; ++i) {
-    d.setCursor(9, 48 + i * 16);
-    String text = lyricLines[i].text;
-    if (text.length() > 35) text = text.substring(0, 32) + "...";
+  int active = 0;
+  uint32_t nowMs = audioElapsedMs();
+  for (size_t i = 0; i < lyricLines.size(); ++i) {
+    if (lyricLines[i].timeMs <= nowMs) active = (int)i;
+    else break;
+  }
+  for (int row = -1; row <= 1; ++row) {
+    int index = active + row;
+    if (index < 0 || index >= (int)lyricLines.size()) continue;
+    String text = lyricLines[index].text;
+    if (text.length() > 34) text = text.substring(0, 31) + "...";
+    d.setTextColor(row == 0 ? TFT_GREEN : TFT_DARKGREY, TFT_BLACK);
+    d.setCursor(8, 48 + (row + 1) * 23);
     d.print(text);
   }
   d.setTextColor(TFT_DARKGREY, TFT_BLACK);
   d.setCursor(9, 119);
-  d.print("Sync activates with audio engine");
+  d.print("L: BACK");
 }
 
 void render() {
@@ -261,10 +280,12 @@ void openSelected() {
     selected = 0;
   } else {
     if (selected >= tracks.size()) return;
+    currentTrackIndex = selected;
     currentTrackPath = tracks[selected];
     currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf('/') + 1);
     lyricsAvailable = loadLyrics(currentTrackPath);
-    screen = Screen::Player;
+    lastLyricsLine = -2;
+    if (audioPlayFile(currentTrackPath)) screen = Screen::Player;
   }
 }
 
@@ -281,12 +302,22 @@ void setup() {
   if (sdReady) {
     scanPlaylists();
     scanTracks();
+    audioEngineBegin(SD);
   }
   render();
 }
 
 void loop() {
   M5Cardputer.update();
+  audioEngineLoop();
+  if (audioTakeFinished() && !tracks.empty()) {
+    currentTrackIndex = (currentTrackIndex + 1) % tracks.size();
+    currentTrackPath = tracks[currentTrackIndex];
+    currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf("/") + 1);
+    lyricsAvailable = loadLyrics(currentTrackPath);
+    audioPlayFile(currentTrackPath);
+    render();
+  }
 
   if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
     auto state = M5Cardputer.Keyboard.keysState();
@@ -327,6 +358,27 @@ void loop() {
       openSelected();
       render();
     }
+    if (state.space && screen == Screen::Player) {
+      audioTogglePause();
+      render();
+    }
+    for (char c : state.word) {
+      if (screen == Screen::Player && (c == 'n' || c == 'N') && !tracks.empty()) {
+        currentTrackIndex = (currentTrackIndex + 1) % tracks.size();
+        currentTrackPath = tracks[currentTrackIndex];
+        currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf("/") + 1);
+        lyricsAvailable = loadLyrics(currentTrackPath);
+        audioPlayFile(currentTrackPath);
+        render();
+      } else if (screen == Screen::Player && (c == 'p' || c == 'P') && !tracks.empty()) {
+        currentTrackIndex = currentTrackIndex == 0 ? tracks.size() - 1 : currentTrackIndex - 1;
+        currentTrackPath = tracks[currentTrackIndex];
+        currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf("/") + 1);
+        lyricsAvailable = loadLyrics(currentTrackPath);
+        audioPlayFile(currentTrackPath);
+        render();
+      }
+    }
     if (screen == Screen::Browser && (state.word.size())) {
       for (char c : state.word) {
         const auto& items = browserMode == BrowserMode::Playlists ? playlists : tracks;
@@ -336,5 +388,22 @@ void loop() {
       render();
     }
   }
-  delay(8);
+  if (screen == Screen::Lyrics && millis() - lastUiUpdate > 120) {
+    lastUiUpdate = millis();
+    int active = 0;
+    uint32_t nowMs = audioElapsedMs();
+    for (size_t i = 0; i < lyricLines.size(); ++i) {
+      if (lyricLines[i].timeMs <= nowMs) active = (int)i;
+      else break;
+    }
+    if (active != lastLyricsLine) {
+      lastLyricsLine = active;
+      drawLyrics();
+    }
+  }
+  if (screen == Screen::Player && millis() - lastUiUpdate > 500 && audioIsPlaying()) {
+    lastUiUpdate = millis();
+    drawPlayer();
+  }
+  delay(1);
 }
