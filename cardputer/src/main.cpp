@@ -425,7 +425,11 @@ void loop() {
   }
   if (keySignature.length() && keySignature != lastKeySignature) {
 
-    if (state.down || (state.word.indexOf('m') >= 0) || (state.word.indexOf('M') >= 0)) {
+    bool menuKeyPressed = false;
+    for (char key : state.word) {
+      if (key == 'm' || key == 'M') menuKeyPressed = true;
+    }
+    if (state.down || menuKeyPressed) {
       if (screen == Screen::Browser) {
         screen = Screen::Player;
       } else {
