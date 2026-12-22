@@ -179,7 +179,7 @@ void drawPlayer() {
   d.setTextSize(1);
   d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
   d.setCursor(10, 59);
-  d.print(sdReady ? "SD READY" : "INSERT microSD");
+  d.print(remoteMode ? "NAVIDROME / WI-FI" : (sdReady ? "SD READY" : "INSERT microSD"));
   d.setCursor(10, 75);
   d.print(audioIsPaused() ? "PAUSED" : (audioIsPlaying() ? "PLAYING" : "READY"));
   d.drawFastHLine(10, 96, 220, TFT_DARKGREY);
@@ -196,7 +196,7 @@ void drawPlayer() {
   d.print("L: LYRICS");
   d.setTextColor(TFT_GREEN, TFT_BLACK);
   d.setCursor(119, 108);
-  d.print("DOWN: MUSIC");
+  d.print("DOWN: MUSIC  R: NAVIDROME");
   d.setTextColor(TFT_DARKGREY, TFT_BLACK);
   d.setCursor(8, 124);
   d.print(currentPlaylist.length() ? currentPlaylist : "No playlist selected");
