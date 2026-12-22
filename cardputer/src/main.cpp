@@ -363,7 +363,8 @@ void openSelected() {
 void setup() {
   auto cfg = M5.config();
   M5Cardputer.begin(cfg);
-  M5Cardputer.Display.setRotation(1);
+  // Native Cardputer ADV landscape: 240x135. Rotation 1 makes it portrait (135x240).
+  M5Cardputer.Display.setRotation(0);
   M5Cardputer.Display.setBrightness(100);
 
   SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
