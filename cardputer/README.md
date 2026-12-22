@@ -70,8 +70,13 @@ LRC files use the same basename as their audio file.
 - Direct Bluetooth A2DP pairing is not possible with the ESP32-S3; use the
   3.5 mm AUX Bluetooth transmitter route for wireless headphones.
 
-## Dependencies
+## Dependencies and notices
 
 - M5Cardputer (M5Stack)
-- ESP8266Audio 1.9.7 (pinned because 2.x uses an incompatible I2S API with
-  the documented Arduino-ESP32 toolchain)
+- ESP8266Audio 1.9.7 (GPL-3.0; pinned because 2.x uses an incompatible I2S
+  API with the documented Arduino-ESP32 toolchain)
+- M5Unified speaker adapter follows the M5Unified example and MIT license.
+
+When distributing firmware that includes ESP8266Audio, review and satisfy its
+GPL-3.0 source and notice requirements. The repository's top-level MIT license
+does not remove obligations from third-party dependencies.
