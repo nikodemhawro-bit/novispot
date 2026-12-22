@@ -2,6 +2,7 @@
 #include <SPI.h>
 #include <SD.h>
 #include <vector>
+#include <math.h>
 #include "audio_engine.h"
 
 // NoviSpot Cardputer ADV.
@@ -168,7 +169,9 @@ void drawPlayer() {
   d.setTextColor(TFT_WHITE, TFT_BLACK);
   d.setTextSize(2);
   d.setCursor(10, 34);
-  d.print(currentTrack.length() ? currentTrack : "NoviSpot");
+  String title = currentTrack.length() ? currentTrack : "NoviSpot";
+  if (title.length() > 18) title = title.substring(0, 15) + "...";
+  d.print(title);
   d.setTextSize(1);
   d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
   d.setCursor(10, 59);
@@ -216,8 +219,9 @@ void drawBrowser() {
                 ? "No /Playlists/*.m3u found"
                 : "No audio files found");
   } else {
-    for (uint8_t i = 0; i < items.size() && i < 4; ++i) {
-      int y = 47 + i * 17;
+    size_t first = selected > 3 ? selected - 3 : 0;
+    for (size_t i = first; i < items.size() && i < first + 4; ++i) {
+      int y = 47 + (i - first) * 17;
       if (i == selected) {
         d.fillRoundRect(7, y - 2, 226, 15, 3, TFT_DARKGREEN);
         d.setTextColor(TFT_WHITE, TFT_DARKGREEN);
