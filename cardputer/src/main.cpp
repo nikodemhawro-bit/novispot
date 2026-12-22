@@ -4,6 +4,7 @@
 #include <vector>
 #include <math.h>
 #include "audio_engine.h"
+#include "navidrome_client.h"
 
 // NoviSpot Cardputer ADV.
 // Keys: L = lyrics, Fn+. = down, Fn+; = up, Enter = select, Esc = back.
@@ -38,6 +39,9 @@ String currentTrackPath;
 String currentPlaylist;
 std::vector<String> playlists;
 std::vector<String> tracks;
+std::vector<NavidromeSong> remoteSongs;
+bool remoteMode = false;
+String navidromeStatus = "Press R to connect";
 std::vector<LyricLine> lyricLines;
 
 bool isAudioFile(const String& name) {
@@ -213,6 +217,25 @@ void drawBrowser() {
     d.setTextColor(TFT_YELLOW, TFT_BLACK);
     d.setCursor(10, 54);
     d.print("Insert microSD card");
+  } else if (browserMode == BrowserMode::Tracks && remoteMode) {
+    if (remoteSongs.empty()) {
+      d.setTextColor(TFT_YELLOW, TFT_BLACK);
+      d.setCursor(10, 54);
+      d.print(navidromeStatus.substring(0, 30));
+    } else {
+      size_t firstRemote = selected > 3 ? selected - 3 : 0;
+      for (size_t i = firstRemote; i < remoteSongs.size() && i < firstRemote + 4; ++i) {
+        int y = 47 + (i - firstRemote) * 17;
+        if (i == selected) {
+          d.fillRoundRect(7, y - 2, 226, 15, 3, TFT_DARKGREEN);
+          d.setTextColor(TFT_WHITE, TFT_DARKGREEN);
+        } else d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+        String label = remoteSongs[i].artist + " - " + remoteSongs[i].title;
+        if (label.length() > 31) label = label.substring(0, 28) + "...";
+        d.setCursor(13, y);
+        d.print(label);
+      }
+    }
   } else if (items.empty()) {
     d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     d.setCursor(10, 54);
@@ -239,7 +262,7 @@ void drawBrowser() {
   }
   d.setTextColor(TFT_DARKGREY, TFT_BLACK);
   d.setCursor(8, 119);
-  d.print("W/S: MOVE  ENTER: OPEN");
+  d.print(remoteMode ? "NAVIDROME  W/S: MOVE ENTER: PLAY" : "W/S: MOVE  ENTER: OPEN");
 }
 
 void drawLyrics() {
@@ -295,6 +318,15 @@ void openSelected() {
     }
     browserMode = BrowserMode::Tracks;
     selected = 0;
+  } else if (remoteMode) {
+    if (selected >= remoteSongs.size()) return;
+    const NavidromeSong& song = remoteSongs[selected];
+    currentTrack = song.artist + " - " + song.title;
+    currentTrackPath = "";
+    currentPlaylist = "Navidrome";
+    lyricsAvailable = false;
+    if (audioPlayUrl(navidromeStreamUrl(song.id))) screen = Screen::Player;
+    else navidromeStatus = "Stream failed";
   } else {
     if (selected >= tracks.size()) return;
     currentTrackIndex = selected;
@@ -316,10 +348,10 @@ void setup() {
 
   SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
   sdReady = SD.begin(SD_CS, SPI, 25000000);
+  audioEngineBegin(SD);
   if (sdReady) {
     scanPlaylists();
     scanTracks();
-    audioEngineBegin(SD);
   }
   render();
 }
@@ -327,7 +359,13 @@ void setup() {
 void loop() {
   M5Cardputer.update();
   audioEngineLoop();
-  if (audioTakeFinished() && !tracks.empty()) {
+  if (audioTakeFinished() && remoteMode && !remoteSongs.empty()) {
+    selected = (selected + 1) % remoteSongs.size();
+    const NavidromeSong& song = remoteSongs[selected];
+    currentTrack = song.artist + " - " + song.title;
+    audioPlayUrl(navidromeStreamUrl(song.id));
+    render();
+  } else if (audioTakeFinished() && !tracks.empty()) {
     currentTrackIndex = (currentTrackIndex + 1) % tracks.size();
     currentTrackPath = tracks[currentTrackIndex];
     currentTrack = currentTrackPath.substring(currentTrackPath.lastIndexOf("/") + 1);
@@ -384,6 +422,22 @@ void loop() {
     }
     if (state.word.size()) {
       for (char c : state.word) {
+        if ((c == 'r' || c == 'R') && screen == Screen::Player) {
+          navidromeStatus = "Connecting Wi-Fi...";
+          render();
+          if (navidromeConnectWifi()) {
+            navidromeStatus = "Searching Navidrome...";
+            if (navidromeSearchSongs("a", remoteSongs, navidromeStatus)) {
+              remoteMode = true;
+              browserMode = BrowserMode::Tracks;
+              selected = 0;
+              screen = Screen::Browser;
+              navidromeStatus = "Navidrome connected";
+            }
+          } else navidromeStatus = "Wi-Fi connection failed";
+          render();
+        }
+
         if ((c == '+' || c == '=') && screen == Screen::Player) {
           playerVolume = playerVolume > 235 ? 255 : playerVolume + 20;
           audioSetVolume(playerVolume);
@@ -422,7 +476,7 @@ void loop() {
         render();
       }
     }
-    if (screen == Screen::Browser && (state.word.size())) {
+    if (screen == Screen::Browser && (state.word.size()) && !remoteMode) {
       for (char c : state.word) {
         const auto& items = browserMode == BrowserMode::Playlists ? playlists : tracks;
         if ((c == 'w' || c == 'W') && selected > 0) --selected;
