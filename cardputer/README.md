@@ -10,11 +10,25 @@ This is not a Flutter app port.
 - `Fn + .` opens/closes the music panel (down arrow).
 - `Fn + ;` returns/back-navigates (up arrow).
 - `W` / `S` move through lists; `Enter` selects.
+- `Space` toggles playback; `Fn + ,` / `Fn + /` change tracks; `+` / `-` adjust volume.
 - microSD initialization using the Cardputer pinout.
 - M3U playlist discovery/loading and local MP3/WAV browsing.
 - Sidecar LRC parsing and line highlighting against the decoded audio clock.
 - MP3/WAV decoding through ESP8266Audio 1.9.7 and the M5Unified speaker output adapter.
 - Basic play/pause, next/previous, volume, and playback progress.
+
+## Keyboard map
+
+| Key | Action |
+| --- | --- |
+| `L` | Toggle Lyrics |
+| `Fn + .` (down arrow) | Open/close music panel |
+| `Fn + ;` (up arrow) | Back / return to player |
+| `Fn + ,` / `Fn + /` | Previous / next track |
+| `W` / `S` | Move in lists |
+| `Enter` | Open playlist / play selected track |
+| `Space` | Play / pause |
+| `+` / `-` | Volume up / down |
 
 ## Bluetooth audio
 
@@ -27,7 +41,8 @@ Audio output options:
 - Wired headphones/speakers through the ADV 3.5 mm AUX output.
 - An external Bluetooth audio transmitter plugged into the 3.5 mm AUX jack.
   That transmitter pairs with the headphones/speaker; Cardputer sends audio
-  to it over the analog jack.
+  to it over the analog jack. Pair the headphones/speaker with the transmitter
+  itself; the Cardputer does not perform the Bluetooth pairing.
 
 BLE remains available for low-bandwidth controls/devices, not music streaming
 to standard A2DP headphones.
