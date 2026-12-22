@@ -119,6 +119,23 @@ void loadPlaylist(const String& playlistPath) {
   file.close();
 }
 
+bool loadRemoteLyrics(const NavidromeSong& song) {
+  lyricLines.clear();
+  std::vector<NavidromeLyricLine> remoteLines;
+  String error;
+  if (!navidromeGetLyrics(song.id, remoteLines, error)) {
+    lyricsAvailable = false;
+    lastLyricsLine = -2;
+    return false;
+  }
+  for (const auto& line : remoteLines) {
+    lyricLines.push_back({line.timeMs, line.text});
+  }
+  lyricsAvailable = !lyricLines.empty();
+  lastLyricsLine = -2;
+  return lyricsAvailable;
+}
+
 bool loadLyrics(const String& audioPath) {
   lyricLines.clear();
   String lrcPath = basePath(audioPath) + ".lrc";
@@ -344,7 +361,7 @@ void openSelected() {
     currentTrack = song.artist + " - " + song.title;
     currentTrackPath = "";
     currentPlaylist = "Navidrome";
-    lyricsAvailable = false;
+    loadRemoteLyrics(song);
     if (audioPlayUrl(navidromeStreamUrl(song.id))) screen = Screen::Player;
     else navidromeStatus = "Stream failed";
   } else {
@@ -491,6 +508,23 @@ void loop() {
           render();
         }
       }
+    }
+    if (state.enter && screen == Screen::Search) {
+      navidromeStatus = "Searching...";
+      render();
+      std::vector<NavidromeSong> found;
+      String error;
+      if (navidromeSearchSongs(navidromeQuery, found, error)) {
+        remoteSongs = found;
+        remoteMode = true;
+        browserMode = BrowserMode::Tracks;
+        selected = 0;
+        screen = Screen::Browser;
+        navidromeStatus = found.empty() ? "No matching songs" : "Songs loaded";
+      } else {
+        navidromeStatus = error;
+      }
+      render();
     }
     if (state.enter && screen == Screen::Browser) {
       openSelected();
