@@ -195,12 +195,14 @@ void drawPlayer() {
   d.setTextColor(lyricsAvailable ? TFT_GREEN : TFT_DARKGREY, TFT_BLACK);
   d.setCursor(8, 108);
   d.print("L: LYRICS");
+  // Keep every hint inside the 240x135 Cardputer display.
   d.setTextColor(TFT_GREEN, TFT_BLACK);
   d.setCursor(119, 108);
-  d.print("DOWN: MUSIC  R: NAVIDROME");
-  d.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  d.setCursor(8, 124);
-  d.print(currentPlaylist.length() ? currentPlaylist : "No playlist selected");
+  d.print("R: NAVIDROME");
+  d.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  d.setCursor(8, 120);
+  d.print("DOWN: MUSIC   SPACE: PLAY");
+  // Playlist name is shown in the player title/status, not on this crowded footer.
 }
 
 void drawBrowser() {
