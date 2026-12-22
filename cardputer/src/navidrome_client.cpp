@@ -3,7 +3,11 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <mbedtls/md5.h>
+#if __has_include("config.h")
 #include "config.h"
+#else
+#include "../config.example.h"
+#endif
 
 namespace {
 constexpr char API_VERSION[] = "1.16.1";
