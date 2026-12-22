@@ -142,3 +142,40 @@ bool navidromeSearchSongs(const String& query, std::vector<NavidromeSong>& songs
 String navidromeStreamUrl(const String& songId) {
   return baseUrl() + "/rest/stream.view?" + authQuery() + "&id=" + urlEncode(songId);
 }
+
+bool navidromeGetLyrics(const String& songId, std::vector<NavidromeLyricLine>& lines, String& error) {
+  lines.clear();
+  JsonDocument doc;
+  String path = "getLyricsBySongId.view?id=" + urlEncode(songId);
+  if (!getJson(path, doc, error)) return false;
+
+  JsonArray groups = doc["subsonic-response"]["lyricsList"]["structuredLyrics"].as<JsonArray>();
+  if (groups.isNull() || groups.size() == 0) {
+    error = "No lyrics available for this song";
+    return false;
+  }
+
+  // Prefer a synchronized lyric group when the server provides one.
+  JsonObject chosen;
+  for (JsonObject group : groups) {
+    if (group["synced"] | false) {
+      chosen = group;
+      break;
+    }
+  }
+  if (chosen.isNull()) chosen = groups[0];
+
+  JsonArray lyricRows = chosen["line"].as<JsonArray>();
+  for (JsonObject row : lyricRows) {
+    String value = row["value"] | "";
+    if (!value.length()) continue;
+    // OpenSubsonic lyric line start values are milliseconds.
+    uint32_t startMs = row["start"] | 0;
+    lines.push_back({startMs, value});
+  }
+  if (lines.empty()) {
+    error = "No lyric lines returned";
+    return false;
+  }
+  return true;
+}
