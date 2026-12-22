@@ -18,14 +18,15 @@ This is not a Flutter app port.
 1. Copy `config.example.h` to `src/config.h`.
 2. Fill in the Wi-Fi SSID/password and the Navidrome base URL, username and password.
 3. Build and flash the firmware.
-4. On the player screen, press `R`. The Cardputer connects to Wi-Fi and loads up to 100 results from the initial Subsonic search query.
-5. Use `W` / `S` to move and `Enter` to play a result. Previous/next use `Fn + ,` / `Fn + /`.
+4. On the player screen, press `R`. The Cardputer connects to Wi-Fi and opens the search screen.
+5. Type an artist or song name and press `Enter` to load up to 100 matching songs.
+6. Use `W` / `S` to move and `Enter` to play a result. Previous/next use `Fn + ,` / `Fn + /`.
 
 Example server URL: `http://192.168.1.50:4533` (use the actual LAN address and port of your Navidrome server). The Cardputer and server must be reachable on the same network. Tailscale is not built into this firmware.
 
 Do not commit `src/config.h`: it contains private credentials and is ignored by git. The checked-in `config.example.h` contains placeholders only.
 
-Current integration is an initial working slice, not the finished Navidrome experience: the first search query is currently hard-coded to `a`; album/artist browsing, editable search, cover art, remote lyrics, caching and reconnect handling are still pending. Streaming requires the Navidrome server to be reachable over HTTP from the Cardputer.
+Current integration is an initial working slice, not the finished Navidrome experience: album/artist browsing, cover art, remote lyrics, caching and reconnect handling are still pending. Streaming requires the Navidrome server to be reachable over HTTP from the Cardputer.
 
 ## Keyboard map
 
